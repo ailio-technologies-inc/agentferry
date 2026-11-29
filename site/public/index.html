@@ -48,6 +48,8 @@
   .menu-col a:hover .tool, .menu-col a[aria-current="page"] .tool { color: var(--action); }
   .menu-col a:has(.tool img) > span { padding-left: 30px; }
 </style>
+<script>document.documentElement.classList.add('mo-js');setTimeout(()=>document.documentElement.classList.add('mo-safe'),2500)</script>
+<link rel="modulepreload" href="assets/moments/moments.js"><link rel="modulepreload" href="assets/moments/lib.js"><link rel="modulepreload" href="assets/moments/counter-rolls/moment.js">
 <script>document.documentElement.classList.add('m-enter');setTimeout(()=>document.documentElement.classList.add('m-enter-done'),700)</script>
 <script src="assets/backgrounds/backgrounds.js"></script>
 <style>
@@ -64,10 +66,10 @@
   @media (min-width: 640px) { .ly-collage .ly-piece.pc-term { font-size: 14px; padding: 22px 24px; } }
   @media (max-width: 639px) { .ly-collage .ly-piece.pc-term { font-size: 10px; padding: 12px; } .ly-collage .ly-piece.pc-badge { display: none; } }
   @media (max-width: 639px) { .ly-collage .ly-piece.pc-term { left: 0 !important; width: 100% !important; } }
-  .hero--triptych .hero__grid { align-items: center; }
-  .hero--triptych .hero-copy { grid-column: 1 / span 5; grid-row: 1; align-self: center; }
+  .hero--triptych .hero__grid { align-items: start; align-content: center; }
+  .hero--triptych .hero__grid > .hero-copy:first-child { grid-column: 1 / span 5; grid-row: 1; align-self: start; }
   .hero--triptych .hero-copy .btn-row { margin-top: 32px; }
-  .hero--triptych .ly-collage { grid-column: 6 / span 7; grid-row: 1; height: min(640px, 72vh); align-self: center; }
+  .hero--triptych .ly-collage { grid-column: 6 / span 7; grid-row: 1; height: min(640px, 72vh); align-self: start; }
   .hero h1 .hl { color: var(--p-accent); }
   @media (max-width: 1023px) { .hero--triptych .hero-copy, .hero--triptych .ly-collage { grid-column: 1 / -1; grid-row: auto; } .hero--triptych .ly-collage { height: 440px; width: 100%; } }
   @media (max-width: 639px) { .hero--triptych .ly-collage { height: 320px; } .nav__actions .btn { display: none; } }
@@ -79,14 +81,14 @@
   /* features */
   .feat { display: grid; gap: 10px; padding-top: 18px; border-top: 1px solid #e6e6e6; }
   .feat h3 { margin: 0; }
-  .feat p { margin: 0; color: #4d4d4d; max-width: 46ch; }
+  .feat p { margin: 0; color: #3b3b3b; max-width: 46ch; }
   .feat code, .wide-copy code { font: 400 .92em var(--font-mono); color: var(--p-ink); }
   .wide-shot { border: 1px solid #e6e6e6; box-shadow: 0 30px 60px rgba(17,17,17,.10); width: 100%; height: auto; display: block; }
-  .wide-copy p { color: #4d4d4d; max-width: 52ch; }
+  .wide-copy p { color: #3b3b3b; max-width: 52ch; }
   .wide-grid { align-items: start; row-gap: 32px; }
   @media (max-width: 1023px) { .wide-grid > * { grid-column: 1 / -1; } }
   /* install */
-  .tap-grid { align-items: center; }
+  .tap-grid { align-items: start; }
   .tap-copy h2 { margin-bottom: 20px; }
   .tap-copy p { color: #c4c4c4; max-width: 42ch; }
   .tap-copy code { font: 400 .92em var(--font-mono); color: var(--p-inv-ink); }
@@ -107,6 +109,26 @@
   .closing .close__word { line-height: 1.05; padding-top: .12em; overflow: visible; }
   .close-name { font: 400 clamp(80px, 16vw, 240px)/1 var(--font-display); letter-spacing: -.05em; }
   @media (max-width: 639px) { .close-name { font-size: 18vw; } }
+  /* how it works: the four points beside a follower's agentferry status */
+  .how-grid { align-items: start; }
+  .how-feats { margin-top: 48px; }
+  .how-copy h2 { margin: 0 0 20px; }
+  .how-lead { margin: 0; color: #3b3b3b; max-width: 42ch; }
+  .how-lead code { font: 400 .92em var(--font-mono); }
+  .how-feats .feat { gap: 8px; align-content: start; }
+  @media (max-width: 1023px) { .how-feats .feat { grid-column: span 6; } }
+  @media (max-width: 639px) { .how-feats .feat { grid-column: 1 / -1; } #how { --hm: 2; } }
+  .st-term { background: #0a0b0d; border: 1px solid #2a2c31; border-radius: var(--r-md); overflow: hidden; box-shadow: 0 30px 60px rgba(17,17,17,.16); }
+  .st-term pre { margin: 0; padding: 22px 26px 26px; font: 400 14px/1.8 var(--font-mono); color: #e6e6e6; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .st-term .p { color: #7aa2ff; } .st-term .ok { color: #5fd38a; } .st-term .dim { color: #8b8f98; } .st-term .hl { color: #f0b38a; }
+  @media (max-width: 1023px) { .how-copy, .st-term { grid-column: 1 / -1; } }
+  @media (max-width: 639px) { .st-term pre { font-size: 11px; padding: 16px; } }
+  /* the sync section's figures (counter-rolls, dealt): each rolls once to the figure the page states */
+  .figs { display: grid; gap: 16px; margin-top: 32px; }
+  .fig { padding-top: 14px; border-top: 1px solid #e6e6e6; }
+  .fig .t-stat { margin: 0; font: 400 32px/1 var(--font-display); letter-spacing: -.02em; }
+  .fig p:last-child { margin: 6px 0 0; color: #3b3b3b; font-size: 15px; line-height: 1.4; }
+  @media (max-width: 379px) { .closing .close-name { font-size: 20vw; } .closing__links .footer__col { grid-column: 1 / -1; } }
   @media (max-width: 379px) { .nav__bar { gap: var(--s-4); } .brand__name { font-size: 15px; margin-left: 4px; padding-left: 8px; } }
 </style>
 </head>
@@ -162,7 +184,7 @@
       </div>
       <div class="ly-collage span-7 start-6" role="img" aria-label="The laptop signs in with /login as work@example.com and its followers use that account; on the agent VM, agentferry status shows the account change from you@example.com to work@example.com">
         <div class="ly-collage__set is-on">
-          <div class="ly-piece pc-shot" style="left: 0%; top: 4%; width: 82%; aspect-ratio: 640 / 296"><img class="shot" src="img/flow.svg" alt=""></div>
+          <div class="ly-piece pc-shot" style="left: 0%; top: 0%; width: 82%; aspect-ratio: 640 / 296"><img class="shot" src="img/flow.svg" alt=""></div>
           <div class="ly-piece pc-term" style="left: 26.25%; top: 50%; width: 62%">
             <div class="bar"><i></i><i></i><i></i></div>
             <span class="p">$</span> agentferry status --badge claude<br>
@@ -179,24 +201,38 @@
 
   <section class="section" id="how" aria-labelledby="how-h">
     <div class="wrap">
-      <div class="section-head"><h2 id="how-h">How credential sync works</h2></div>
-      <div class="grid">
-        <div class="feat span-6">
-          <h3>Credentials without the refresh token</h3>
-          <p>A login's refresh token changes every time it is used, so two machines refreshing one session sign each other out. Followers get the current access token only, and Claude Code on your laptop stays the one that refreshes it.</p>
+      <div class="grid how-grid">
+        <div class="span-5 how-copy">
+          <h2 id="how-h">How credential sync works</h2>
+          <p class="how-lead">Your laptop stays the source. Every agent machine follows it, and its <code>agentferry status</code> says which account each tool uses and for how long.</p>
         </div>
-        <div class="feat span-6">
-          <h3>Standing credentials for when the laptop is off</h3>
-          <p>Followers keep the last account. Give that account a standing credential, a year-long <code>claude setup-token</code> or an OpenAI API key, and they switch to it when the live token is about to expire.</p>
+        <div class="span-7 start-6 st-term" role="img" aria-label="agentferry status on an agent VM: it follows the laptop, and Claude Code, Codex and pi each use the laptop's account with a live token; Claude Code also has a standing credential">
+          <div class="tap-term__bar"><i></i><i></i><i></i><span>agent-vm</span></div>
+          <pre><span class="p">$</span> agentferry status
+agentferry 0.4.1 on agent-vm <span class="dim">(node 7c2e91fa04)</span>
+following: laptop <span class="dim">(b81d0c3e5a,</span> <span class="ok">connected</span><span class="dim">)</span>
+claude   follower  you@example.com     <span class="ok">live</span>, expires in 3h 58m, 1 standing
+codex    follower  work@example.com    <span class="ok">live</span>, expires in 52m, 0 standing
+pi       follower  you@example.com     <span class="ok">live</span>, expires in 6h 10m, 0 standing</pre>
         </div>
-        <div class="feat span-6">
-          <h3>Works with Claude Code, Codex and JSON logins</h3>
-          <p>Claude Code and Codex are built in, though Codex support is still experimental. pi, or any tool that keeps its sign-in in one JSON file, works through a file adapter that names the file, the account and the fields that must stay on the laptop.</p>
-        </div>
-        <div class="feat span-6">
-          <h3>Sign agents in from the laptop's browser</h3>
-          <p><code>agentferry login</code> on a follower runs the tool's own sign-in there and opens its page in your laptop's browser, so a fresh VM needs no browser of its own. It stays off until the laptop allows it.</p>
-        </div>
+      </div>
+      <div class="grid how-feats">
+        <div class="feat span-3">
+            <h3>Credentials without the refresh token</h3>
+            <p>A refresh token changes every time it is used, so two machines refreshing one session sign each other out. Followers get the access token only, and Claude Code on your laptop stays the one that refreshes it.</p>
+          </div>
+        <div class="feat span-3">
+            <h3>Standing credentials for when the laptop is off</h3>
+            <p>Give an account a year-long <code>claude setup-token</code> or an OpenAI API key, and followers switch to it when the live token is about to expire.</p>
+          </div>
+        <div class="feat span-3">
+            <h3>Works with Claude Code, Codex and JSON logins</h3>
+            <p>Claude Code and Codex are built in (Codex is still experimental). pi, or any tool that keeps its sign-in in one JSON file, works through a file adapter.</p>
+          </div>
+        <div class="feat span-3">
+            <h3>Sign agents in from the laptop's browser</h3>
+            <p><code>agentferry login</code> on a follower opens the tool's sign-in page in your laptop's browser, so a fresh VM needs no browser of its own. It stays off until the laptop allows it.</p>
+          </div>
       </div>
     </div>
   </section>
@@ -207,6 +243,12 @@
         <div class="span-5 wide-copy">
           <h2 id="page-h">Sync over any network</h2>
           <p>Each machine runs one small daemon as a user service. It connects straight to its peer when it can and through a relay when it can't, so a VM behind NAT needs no open ports.</p>
+          <div class="figs" data-moment="counter-rolls">
+            <div class="fig"><p class="t-stat">0</p><p>open ports on a VM behind NAT</p></div>
+            <div class="fig"><p class="t-stat">3</p><p>ways to connect, the best one first</p></div>
+            <div class="fig"><p class="t-stat">10 min</p><p>for a pairing ticket, which works once</p></div>
+            <div class="fig"><p class="t-stat">1 year</p><p>for a standing <code>claude setup-token</code></p></div>
+          </div>
         </div>
         <div class="span-7 start-6"><picture><source media="(max-width: 639px)" srcset="img/paths-tall.svg" width="480" height="640"><img class="wide-shot" src="img/paths.svg" alt="The laptop, on macOS or Linux, and an agent VM, on Linux, connect three ways, best first: directly on the LAN or a tailnet address, hole-punched across the internet, or relayed by n0 or your own iroh-relay. QUIC and TLS bound to node ids; relays forward only encrypted packets." loading="lazy" width="960" height="680"></picture></div>
       </div>
@@ -217,7 +259,7 @@
     <div class="wrap">
       <div class="grid tap-grid">
         <div class="span-5 tap-copy">
-          <h2 id="install-h">Install</h2>
+          <h2 id="install-h">Download and install agentferry</h2>
           <p>Install the same binary on every machine. The script checks the download's SHA-256, and its signature when <code>minisign</code> is installed. After that, agentferry updates itself.</p>
           <ul class="tap-list">
             <li><b>agentferry service install</b><br>runs the daemon as a launchd agent or systemd user unit, on every machine</li>
