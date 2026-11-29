@@ -4,11 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>agentferry: account sync for coding agents on every machine</title>
-<meta name="description" content="Swap the account on your laptop and the Claude Code, Codex and pi sessions on your agent VM, build box and herdr remote follow on their next request.">
+<meta name="description" content="Sign in on your laptop, and Claude Code, Codex and pi on your other machines switch to that account on their next request. Open source, peer to peer.">
 <meta property="og:type" content="website">
 <meta property="og:title" content="agentferry: account sync for coding agents on every machine">
-<meta property="og:description" content="Swap accounts on your laptop; every machine your coding agents run on follows on its next request.">
-<meta property="og:image" content="https://agentferry.ailio.dev/share.jpg">
+<meta property="og:description" content="Sign in on your laptop, and every machine your coding agents run on switches to that account on its next request.">
+<meta property="og:image" content="https://agentferry.ailio.dev/share.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="The agentferry icon, a little ferry carrying a key, beside the words: account sync for coding agents on every machine">
 <meta property="og:url" content="https://agentferry.ailio.dev/">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -68,37 +71,46 @@
   @media (max-width: 1023px) { .hero__art > .ly-piece--note { left: var(--s-4); bottom: var(--s-4); width: 270px; } }
   .hero__proof { font-size: var(--t-small); color: var(--muted); }
 
-  /* agentferry's terminal, drawn as live HTML (hero, pairing scene, security) */
-  .af-term { background: #101113; color: #e4e5e7; border-radius: 12px; overflow: hidden;
+  /* agentferry's terminals, drawn as live HTML. A long line wraps the way a terminal wraps; a full terminal drops its
+     oldest lines off the top (assets/af/term.js), so no line is ever cut */
+  .af-term { display: flex; flex-direction: column; background: #101113; color: #e4e5e7; border-radius: 12px; overflow: hidden;
              box-shadow: 0 0 0 1px rgb(255 255 255 / .06), 0 24px 60px -24px rgb(0 0 0 / .55);
              font: 400 13px/20px var(--font-mono); letter-spacing: 0; }
-  .af-term__bar { display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 14px; border-bottom: 1px solid rgb(255 255 255 / .07);
+  .af-term__bar { flex: none; display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 14px; border-bottom: 1px solid rgb(255 255 255 / .07);
                   color: #9a9ea4; font: 500 13px/16px var(--font-text); white-space: nowrap; }
   .af-term__dots { display: flex; gap: 6px; } .af-term__dots i { width: 10px; height: 10px; border-radius: 50%; background: #34373b; }
   .af-term__bar b { color: #e4e5e7; font-weight: 500; }
-  .af-term__body { padding: 14px 16px 18px; padding-right: var(--af-room, 16px); }
-  .af-term__ln { display: block; min-height: 20px; white-space: pre; overflow: hidden; text-overflow: ellipsis; color: #c9cbce; }
+  .af-term__body { flex: 1 1 auto; min-height: 0; overflow: hidden; padding: 14px 16px 16px; padding-right: var(--af-room, 16px); }
+  .af-term__track { display: flex; flex-direction: column; }
+  .af-term__ln { display: block; min-height: 20px; white-space: pre-wrap; overflow-wrap: anywhere; color: #c9cbce; }
   .af-term__ln .p { color: #7d8187; } .af-term__ln .c { color: #f4f5f6; font-weight: 500; }
-  .af-term__ln .m { color: #8b8f95; } .af-term__ln .k { color: #f4f5f6; }
+  .af-term__ln.m, .af-term__ln .m { color: #8b8f95; } .af-term__ln .k { color: #f4f5f6; }
   .af-term__ln .a { color: #ff7a55; } .af-term__ln .ok { color: #7fce9b; }
-  .af-term__ln .tag { display: inline-block; padding: 0 6px; border-radius: 4px; background: rgb(255 255 255 / .07); color: #e4e5e7; }
-  .af-term__ln .tag--live { background: rgb(127 206 155 / .14); color: #9fdcb4; }
-  .af-term__ln .tag--stand { background: rgb(255 122 85 / .14); color: #ffa385; }
-  .hero__art .af-term__body { --af-room: var(--ly-cut-room); }
-  .hero__art .af-term { min-height: 820px; }
-  @media (max-width: 639px) { .af-term .af-term__ln.x { display: none; } }
+  .af-term__cur { display: inline-block; width: 8px; height: 15px; vertical-align: -2px; background: #e4e5e7; }
+  [data-af-run] .af-term__cur { animation: af-blink 1s steps(1) infinite; }
+  [data-af-run].is-af-typing .af-term__ln:has(.c) .af-term__cur { animation: none; }
+  @keyframes af-blink { 50% { opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { [data-af-run] .af-term__cur { animation: none; } }
 
-  /* the small card over the hero window: the swap arriving on each follower */
-  .af-note { background: #fbfbfa; color: #16181a; border-radius: 12px; padding: 14px 16px; box-shadow: 0 0 0 1px rgb(0 0 0 / .06), 0 18px 40px -18px rgb(0 0 0 / .45);
-             font: 400 13px/1.35 var(--font-text); }
-  .af-note__row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 8px; }
-  .af-note__row h3 { font: 500 14px/1.3 var(--font-text); letter-spacing: 0; margin: 0; }
-  .af-note__chip { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px; border-radius: 999px; background: #e9f5ee; color: #17673f; font-weight: 500; }
-  .af-note__chip::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-  .af-note__line { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-top: 1px solid rgb(0 0 0 / .07); color: #3d4247; }
-  .af-note__line i { width: 18px; height: 18px; border-radius: 50%; flex: none; display: grid; place-items: center; background: #e7f4ec; color: #17673f; font-style: normal; font-size: 12px; font-weight: 500; }
-  .af-note__line i.st { background: #fdeee6; color: #a13a14; }
-  .af-note__line b { font-weight: 500; color: #16181a; }
+  /* the hero pair: the laptop's terminal, and over its corner the follower that switches with it */
+  .hero__art .af-term__body { --af-room: var(--ly-cut-room); }
+  /* the laptop's lines end above the follower that lies over its lower corner (data-af-under) */
+  .hero__art > .ly-piece--main.af-term { height: 520px; font-size: 12px; line-height: 19px; }
+  .hero__art > .ly-piece--main .af-term__ln { min-height: 19px; }
+  .hero__art > .ly-piece--note.af-term { width: min(420px, 80%); left: var(--s-6); bottom: var(--s-6); z-index: 2;
+                                          box-shadow: 0 0 0 1px rgb(255 255 255 / .1), 0 30px 70px -20px rgb(0 0 0 / .75); }
+  .af-term--follow { font-size: 12px; line-height: 18px; }
+  .af-term--follow .af-term__ln { min-height: 18px; }
+  .af-term--follow .af-term__body { flex: none; height: 176px; padding: 12px 14px; }
+  @media (max-width: 1023px) {
+    .hero__art > .ly-piece--main.af-term { height: auto; bottom: var(--s-6); }
+    .hero__art > .ly-piece--note.af-term { left: var(--s-4); bottom: var(--s-4); }
+  }
+  @media (max-width: 639px) { .hero__art > .ly-piece--main.af-term { bottom: var(--s-4); } }
+  #contact code { overflow-wrap: anywhere; }
+  /* a phone: the unpair terminal as tall as its lines, so no empty screen hangs under them */
+  @media (max-width: 639px) { #security .wrap > .grid.fill { flex: none; } #security .frame.frame--fill { height: auto; min-height: 0; flex: none; } #security .frame > .af-term { height: auto; } }
+  .hero__proof { font-size: var(--t-small); color: var(--muted); }
 
   /* the app frame: the follower list beside the open terminal (sections-library.md, app-frame) */
   .app.ui { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); margin-top: var(--s-7); background: var(--u-bg); border: 1px solid var(--u-border); border-radius: var(--u-r); box-shadow: var(--u-shadow); }
@@ -123,8 +135,12 @@
 
   /* the pairing scene's screen: the terminal fills it */
   .pb__screen .af-pair { position: absolute; inset: 0; background: #101113; }
-  .pb__screen .af-pair > .af-term { height: 100%; border-radius: 0; box-shadow: none; }
-  .pb__screen .af-term__ln { font-size: 12px; line-height: 19px; }
+  .pb__screen .af-pair > .af-term { height: 100%; border-radius: 0; box-shadow: none; font-size: 12px; line-height: 18px; }
+  .pb__screen .af-term__ln { min-height: 18px; }
+  /* the machines window: the terminal pane */
+  .app__pane--open > .af-term { height: 100%; border-radius: 0; box-shadow: none; }
+  /* the Claude Code card: three notifications, one new every 4 s (assets/af/notes.js) */
+  .ui-note.is-gone { opacity: 0; transition: opacity 300ms ease; }
 
   /* the dealt section grounds keep the page's section box (layout-v4.md): the same padding as every section, words top-aligned */
   #harnesses.section, #faq.section { padding: var(--padt) 0 calc(var(--padb) + var(--bar)); align-content: start; }
@@ -155,6 +171,7 @@
   #security .frame { align-items: flex-start; justify-content: flex-start; padding: var(--s-7) 0 0 var(--s-7); }
   #security .frame > .af-term { width: calc(100% + 28px); align-self: stretch; height: calc(100% + 48px); }
   #security .af-term__body { --af-room: 48px; }
+  #security .af-term { font-size: 12px; line-height: 19px; } #security .af-term__ln { min-height: 19px; }
   /* the FAQ: a phone screen holds four answers; wider screens show all six */
   @media (max-width: 639px) { .faq > .faq__item--wide { display: none; } }
   @media (max-width: 639px) { #security .frame { padding: var(--s-5) var(--s-5) 0; } #security .frame > .af-term { width: 100%; } #security .af-term__body { --af-room: 16px; } }
@@ -163,16 +180,15 @@
 <body>
 <!-- type: software (developer tool; page type software, site-kind software)
      deal: hero collage, nav nav-centre, close close-type, footer footer-statement, rhythm space (one inverse section
-     comes with the line-carries-colour moment), buttons pill, mark ring, lit ground sky, radius sharp,
-     palette graphite-safety-orange, type geist; grounds: harnesses bg-mist, faq bg-band
+     comes with the line-carries-colour moment), buttons pill, mark: the project's own icon (assets/brand/icon.svg),
+     lit ground sky, radius sharp, palette graphite-safety-orange, type geist; grounds: harnesses bg-mist, faq bg-band
      effect: the big scene powers-of-ten-pullback in #pair (the page's one effect; no shader ground)
-     moments: letters-assemble in #ashore (the one figure of speech, built letter by letter),
-              line-carries-colour in #networks (the ground turns light as the paths come up)
-     hero loop: the swap card's three steps (layout.js data-ly-steps) -->
+     moments: letters-assemble in #ashore, line-carries-colour in #networks
+     hero loop: the two terminals type and run their commands (assets/af/term.js on ui.loop, with its pause button) -->
 <header class="nav nav--centre">
   <div class="wrap nav__bar">
     <a class="skip-link" href="#top">Skip to content</a>
-    <a class="nav__logo" href="#top"><span class="mark" data-mark="ring" aria-hidden="true"></span>agentferry</a>
+    <a class="nav__logo" href="#top"><img src="assets/brand/icon.svg" alt="" width="24" height="24">agentferry</a>
     <nav class="nav__links" aria-label="Main">
       <div class="nav__item"><a class="nav__link" href="#machines">Machines</a></div>
       <div class="nav__item"><a class="nav__link" href="#pair">Pairing</a></div>
@@ -189,7 +205,7 @@
             <div class="menu-col span-3">
               <p class="t-label">By file adapter</p>
               <a href="#harnesses">pi<span>A JSON login file</span></a>
-              <a href="#harnesses">Any other harness<span>Set up in settings</span></a>
+              <a href="#harnesses">Any other harness<span>One JSON file, a few lines of config</span></a>
             </div>
           </div>
         </div>
@@ -210,50 +226,54 @@
     <div class="wrap"><div class="hero-text grid hero__grid">
       <div class="hero__text span-5">
         <h1 id="hero-h">Account sync for coding agents on every machine</h1>
-        <p class="hero__lead">Swap accounts on your laptop with cswap, /login or codex login. Sessions on your agent VM, build box and herdr remote switch on their next request.</p>
-        <div class="btn-row"><a class="btn btn--primary" href="https://github.com/ailio-technologies-inc/agentferry">View on GitHub<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a><a class="btn btn--secondary" href="#pair">Pair two machines</a></div>
-        <p class="hero__proof">Open source, MIT or Apache-2.0. Pairing takes one 10-minute ticket.</p>
+        <p class="hero__lead">Sign in on your laptop with /login or codex login. Your agent VM, build box and herdr remote switch to that account on their next request.</p>
+        <div class="btn-row"><a class="btn btn--primary" href="https://github.com/ailio-technologies-inc/agentferry">View on GitHub<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a><a class="btn btn--secondary" href="#pair">See how pairing works</a></div>
+        <p class="hero__proof">Open source. One 10-minute ticket pairs a machine.</p>
       </div>
-      <div class="hero__art span-6 start-7" role="img" aria-label="A terminal on the laptop: cswap to gmail, then agentferry status shows three followers on gmail, two on the live token and one on its standing token">
-        <div class="ly-piece ly-piece--main af-term" aria-hidden="true">
-          <div class="af-term__bar"><span class="af-term__dots"><i></i><i></i><i></i></span><b>laptop</b><span>~ · zsh</span></div>
-          <div class="af-term__body">
-            <span class="af-term__ln"><span class="p">~ $</span> <span class="c">cswap gmail</span></span>
-            <span class="af-term__ln"><span class="p">~ $</span> <span class="c">agentferry status</span></span>
-            <span class="af-term__ln"><span class="m">source</span>     <span class="k">laptop</span>  <span class="a">gmail</span></span>
-            <span class="af-term__ln x"><span class="m">generation</span> <span class="k">42</span></span>
-            <span class="af-term__ln x"> </span>
-            <span class="af-term__ln"><span class="m">follower       account  token</span></span>
-            <span class="af-term__ln"><span class="k">agent-vm</span>       gmail    <span class="tag tag--live">live</span></span>
-            <span class="af-term__ln"><span class="k">build-box</span>      gmail    <span class="tag tag--live">live</span></span>
-            <span class="af-term__ln"><span class="k">herdr-remote</span>   gmail    <span class="tag tag--stand">standing</span></span>
-            <span class="af-term__ln x"> </span>
-            <span class="af-term__ln x"><span class="m">accounts</span>   <span class="k">outlook</span>  <span class="k">gmail</span></span>
-            <span class="af-term__ln x"><span class="m">harnesses</span>  claude-code  codex  pi</span>
-            <span class="af-term__ln x"> </span>
-            <span class="af-term__ln x"><span class="ok">✓</span> 3 followers in sync</span>
-            <span class="af-term__ln x"><span class="p">~ $</span> </span>
-          </div>
+      <div class="hero__art span-6 start-7" data-af-run data-af-rest="1400" data-ui-pause-host role="img" aria-label="On the laptop, Claude Code's /login signs in as you@gmail.com and agentferry status lists the followers; on agent-vm, agentferry status --wait shows Claude Code switching from you@outlook.com to you@gmail.com">
+        <div class="ly-piece ly-piece--main af-term" data-af-term data-af-under=".af-term--follow" aria-hidden="true">
+          <div class="af-term__bar"><span class="af-term__dots"><i></i><i></i><i></i></span><b>laptop</b><span>zsh</span></div>
+          <div class="af-term__body"><div class="af-term__track">
+            <span class="af-term__ln" data-cmd data-o="3"><span class="p">~ $</span> <span class="c">claude</span></span>
+            <span class="af-term__ln m" data-wait="700">✻ Welcome to Claude Code</span>
+            <span class="af-term__ln" data-cmd><span class="p">&gt;</span> <span class="c">/login</span></span>
+            <span class="af-term__ln" data-wait="1600"><span class="m">  ⎿</span>  Logged in as <span class="k">you@gmail.com</span></span>
+            <span class="af-term__ln" data-cmd data-o="5"><span class="p">&gt;</span> <span class="c">/exit</span></span>
+            <span class="af-term__ln" data-cmd><span class="p">~ $</span> <span class="c">agentferry status</span></span>
+            <span class="af-term__ln" data-wait="300">agentferry 0.4.1 on laptop (node 7c2e9a41f0)</span>
+            <span class="af-term__ln">source for: claude, codex</span>
+            <span class="af-term__ln">followers: agent-vm (3f9a1c2b7e, connected), build-box (b81d04e6c2, connected)</span>
+            <span class="af-term__ln">claude   source    <span class="a">you@gmail.com</span>   live, expires in 7h 58m, 0 standing</span>
+            <span class="af-term__ln">codex    source    you@work.dev    live, expires in 9h 41m, 0 standing</span>
+            <span class="af-term__ln" data-prompt><span class="p">~ $</span> <span class="af-term__cur"></span></span>
+          </div></div>
         </div>
-        <div class="ly-piece ly-piece--note af-note" aria-hidden="true" data-ly-steps="700">
-          <div class="af-note__row"><h3>Swap to gmail</h3><span class="af-note__chip" data-step data-step-at="4">Followed</span></div>
-          <div class="af-note__line" data-step><i>✓</i><span><b>agent-vm</b> on its next request</span></div>
-          <div class="af-note__line" data-step><i>✓</i><span><b>build-box</b> on its next request</span></div>
-          <div class="af-note__line" data-step><i class="st">✓</i><span><b>herdr-remote</b> on its standing token</span></div>
+        <div class="ly-piece ly-piece--note af-term af-term--follow" data-af-term aria-hidden="true">
+          <div class="af-term__bar"><span class="af-term__dots"><i></i><i></i><i></i></span><b>agent-vm</b><span>ssh · bash</span></div>
+          <div class="af-term__body"><div class="af-term__track">
+            <span class="af-term__ln" data-cmd data-o="1"><span class="p">~ $</span> <span class="c">agentferry status</span></span>
+            <span class="af-term__ln" data-wait="250">agentferry 0.4.1 on agent-vm (node 3f9a1c2b7e)</span>
+            <span class="af-term__ln">following: laptop (7c2e9a41f0, connected)</span>
+            <span class="af-term__ln">claude   follower  you@outlook.com  live, expires in 2h 12m, 0 standing</span>
+            <span class="af-term__ln" data-cmd data-o="2"><span class="p">~ $</span> <span class="c">agentferry status --wait 60</span></span>
+            <span class="af-term__ln" data-o="4" data-wait="1400">agentferry 0.4.1 on agent-vm (node 3f9a1c2b7e)</span>
+            <span class="af-term__ln">following: laptop (7c2e9a41f0, connected)</span>
+            <span class="af-term__ln">claude   follower  <span class="a">you@gmail.com</span>    live, expires in 7h 58m, 0 standing</span>
+            <span class="af-term__ln" data-prompt><span class="p">~ $</span> <span class="af-term__cur"></span></span>
+          </div></div>
         </div>
-      </div>
-    </div></div>
+      </div></div></div>
   </section>
 
   <section class="section" id="machines" aria-labelledby="machines-h">
     <div class="wrap">
       <div class="grid">
         <h2 class="span-5" id="machines-h">Every machine and the account it runs as</h2>
-        <p class="span-6 start-7 t-lead">The main machine is the source; every other machine follows it. <code>agentferry status</code> on any of them shows the account, the token and the harnesses. <a class="link" href="#pair">See how pairing works</a></p>
+        <p class="span-6 start-7 t-lead">One machine is the source and the others follow it. <code>agentferry status</code> on any of them shows the account and how long its token has left.</p>
       </div>
-      <div class="ui app fill" role="img" aria-label="The machine list beside a terminal on agent-vm: agentferry status before and after a swap from outlook to gmail" data-ui-pause-host>
+      <div class="ui app fill" role="img" aria-label="A list of nine machines, all on the gmail account, beside a terminal on agent-vm where agentferry status shows it following the laptop with Claude Code and Codex on live tokens">
         <div class="app__pane app__pane--list">
-          <div class="ui ui-panel ui-win" data-ui="window" data-open="Swapping" data-work="Swapping" data-done="Live">
+          <div class="ui ui-panel ui-win" data-ui="window" data-ui-still data-open="Swapping" data-work="Swapping" data-done="Live">
             <div class="ui-win__bar">
               <span class="ui-dots" aria-hidden="true"><i></i><i></i><i></i></span>
               <span class="ui-win__crumb">agentferry <i>/</i> <b>Machines</b></span>
@@ -275,49 +295,31 @@
                   <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="1">LP</span><span class="ui-win__who">laptop</span><span class="ui-win__sub">Source · gmail · Claude Code, Codex</span><span class="ui-win__st is-you" data-st>Source</span><span class="ui-win__age">42</span></li>
                   <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="3">AV</span><span class="ui-win__who">agent-vm</span><span class="ui-win__sub">gmail · Claude Code, Codex, pi</span><span class="ui-win__st is-done" data-st>Live</span><span class="ui-win__age">42</span></li>
                   <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="4">BB</span><span class="ui-win__who">build-box</span><span class="ui-win__sub">gmail · Claude Code</span><span class="ui-win__st is-done" data-st>Live</span><span class="ui-win__age">42</span></li>
-                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="2">HR</span><span class="ui-win__who">herdr-remote</span><span class="ui-win__sub">gmail · Claude Code, pi</span><span class="ui-win__st is-done" data-st>Standing</span><span class="ui-win__age">42</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="2">HR</span><span class="ui-win__who">herdr-remote</span><span class="ui-win__sub">gmail · Claude Code, pi</span><span class="ui-win__st is-done" data-st>Live</span><span class="ui-win__age">42</span></li>
                   <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="5">AW</span><span class="ui-win__who">agent-vm-2</span><span class="ui-win__sub">gmail · Claude Code</span><span class="ui-win__st is-done" data-st>Live</span><span class="ui-win__age">42</span></li>
                   <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="3">GB</span><span class="ui-win__who">gpu-box</span><span class="ui-win__sub">gmail · Codex</span><span class="ui-win__st is-done" data-st>Live</span><span class="ui-win__age">42</span></li>
                   <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="1">CR</span><span class="ui-win__who">ci-runner</span><span class="ui-win__sub">gmail · Claude Code</span><span class="ui-win__st is-done" data-st>Standing</span><span class="ui-win__age">42</span></li>
                   <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="4">MM</span><span class="ui-win__who">mac-mini</span><span class="ui-win__sub">gmail · Claude Code, Codex</span><span class="ui-win__st is-done" data-st>Live</span><span class="ui-win__age">42</span></li>
-                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="2">SV</span><span class="ui-win__who">staging-vm</span><span class="ui-win__sub">gmail · pi</span><span class="ui-win__st is-done" data-st>Standing</span><span class="ui-win__age">42</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="2">SV</span><span class="ui-win__who">staging-vm</span><span class="ui-win__sub">gmail · pi</span><span class="ui-win__st is-done" data-st>Live</span><span class="ui-win__age">42</span></li>
                 </ul>
               </div>
             </div>
           </div>
         </div>
-        <div class="app__pane app__pane--open" data-ui-loop>
-          <div class="ui ui-panel ui-term" data-ui="terminal-run">
-            <div class="ui-term__head">
-              <span class="ui-dots" aria-hidden="true"><i></i><i></i><i></i></span>
-              <span class="ui-term__title">agent-vm</span>
-              <span class="ui-meta">bash</span>
-              <span class="ui-spacer"></span>
-              <span class="ui-chip ui-chip--plain ui-term__branch">follower</span>
-            </div>
-            <div class="ui-term__screen" data-term-screen>
-              <div class="ui-term__track" data-term-track>
-                <div class="ui-term__ln ui-term__cmd"><span class="ui-term__cwd">~/<span class="ui-term__up">dev/</span>agents</span><span class="ui-term__sig">$</span><span class="ui-term__typed">agentferry status</span></div>
-                <div class="ui-term__ln ui-term__sum"><span class="ui-term__key">Following</span><span class="ui-term__val">laptop</span><span class="ui-term__dim">(generation 41)</span></div>
-                <div class="ui-term__ln ui-term__log"><svg class="ui-term__tick" viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.4 2.8 2.8 6.2-6.4"/></svg><span class="ui-term__path">claude-code</span><span class="ui-term__n">outlook</span><span class="ui-term__t">live</span></div>
-                <div class="ui-term__ln ui-term__log"><svg class="ui-term__tick" viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.4 2.8 2.8 6.2-6.4"/></svg><span class="ui-term__path">codex</span><span class="ui-term__n">outlook</span><span class="ui-term__t">live</span></div>
-                <div class="ui-term__ln ui-term__log"><svg class="ui-term__tick" viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.4 2.8 2.8 6.2-6.4"/></svg><span class="ui-term__path">pi</span><span class="ui-term__n">outlook</span><span class="ui-term__t">standing</span></div>
-                <div class="ui-term__ln ui-term__gap" aria-hidden="true"></div>
-                <div class="ui-term__ln ui-term__cmd"><span class="ui-term__cwd">~/<span class="ui-term__up">dev/</span>agents</span><span class="ui-term__sig">$</span><span class="ui-term__typed">agentferry account add</span></div>
-                <div class="ui-term__ln ui-term__sum"><span class="ui-term__key">Standing token</span><span class="ui-term__val">gmail</span><span class="ui-term__dim">(about a year)</span></div>
-                <div class="ui-term__ln ui-term__gap" aria-hidden="true"></div>
-                <div class="ui-term__ln ui-term__cmd"><span class="ui-term__cwd">~/<span class="ui-term__up">dev/</span>agents</span><span class="ui-term__sig">$</span><span class="ui-term__typed" data-term-cmd>agentferry status</span></div>
-                <div class="ui-term__ln ui-term__meter" data-term-out data-term-meter><span class="ui-term__bar" style="--p:1"><i></i></span><span class="ui-term__count" data-term-count>3 of 3 harnesses</span></div>
-                <div class="ui-term__ln ui-term__log" data-term-out data-term-step><svg class="ui-term__tick" viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.4 2.8 2.8 6.2-6.4"/></svg><span class="ui-term__path">claude-code</span><span class="ui-term__n">gmail</span><span class="ui-term__t">live</span></div>
-                <div class="ui-term__ln ui-term__log" data-term-out data-term-step><svg class="ui-term__tick" viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.4 2.8 2.8 6.2-6.4"/></svg><span class="ui-term__path">codex</span><span class="ui-term__n">gmail</span><span class="ui-term__t">live</span></div>
-                <div class="ui-term__ln ui-term__log" data-term-out data-term-step><svg class="ui-term__tick" viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.4 2.8 2.8 6.2-6.4"/></svg><span class="ui-term__path">pi</span><span class="ui-term__n">gmail</span><span class="ui-term__t">standing</span></div>
-                <div class="ui-term__ln ui-term__gap" data-term-out aria-hidden="true"></div>
-                <div class="ui-term__ln ui-term__sum" data-term-out><span class="ui-term__key">Following</span><span class="ui-term__val">laptop</span><span class="ui-term__dim">(generation 42)</span></div>
-                <div class="ui-term__ln ui-term__sum" data-term-out><span class="ui-term__key">Standing</span><span class="ui-term__val">gmail, outlook</span><span class="ui-term__dim">(2 accounts)</span></div>
-                <div class="ui-term__ln ui-term__done" data-term-out data-term-done><span class="ui-term__ok"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 8.3 2.4 2.4 4.6-5"/></svg></span><b>In sync</b><span class="ui-term__dim">no restart</span></div>
-                <div class="ui-term__ln ui-term__cmd" data-term-next><span class="ui-term__cwd">~/<span class="ui-term__up">dev/</span>agents</span><span class="ui-term__sig">$</span><span class="ui-term__typed"></span><i class="ui-term__caret" aria-hidden="true"></i></div>
-              </div>
-            </div>
+        <div class="app__pane app__pane--open">
+          <div class="af-term" aria-hidden="true">
+            <div class="af-term__bar"><span class="af-term__dots"><i></i><i></i><i></i></span><b>agent-vm</b><span>bash</span></div>
+            <div class="af-term__body"><div class="af-term__track">
+              <span class="af-term__ln"><span class="p">~/agents $</span> <span class="c">agentferry status</span></span>
+              <span class="af-term__ln">agentferry 0.4.1 on agent-vm (node 3f9a1c2b7e)</span>
+              <span class="af-term__ln">following: laptop (7c2e9a41f0, connected)</span>
+              <span class="af-term__ln">updates: current 0.4.1, latest 0.4.1, checked 1h 12m ago, auto-update on (stable, every 6h)</span>
+              <span class="af-term__ln">refresh on sync: asks the source (`agentferry refresh`)</span>
+              <span class="af-term__ln">claude   follower  <span class="a">you@gmail.com</span>  live, expires in 7h 58m, 0 standing</span>
+              <span class="af-term__ln">codex    follower  you@gmail.com  live, expires in 9h 41m, 0 standing</span>
+              <span class="af-term__ln">pi       follower  you@gmail.com  live, expires in 5h 03m, 0 standing</span>
+              <span class="af-term__ln"><span class="p">~/agents $</span> <span class="af-term__cur"></span></span>
+            </div></div>
           </div>
         </div>
       </div>
@@ -330,29 +332,30 @@
       <div class="pb__copy">
         <p class="t-label">Pairing</p>
         <h2 id="pb-h">Pair a machine with one ticket</h2>
-        <p><code>agentferry pair</code> prints a ticket that lasts 10 minutes and works once. Run <code>agentferry follow</code> with it on the other machine; from then on the two know each other by key.</p>
-        <p><a class="link" href="#tokens">See what crosses</a></p>
+        <p><code>agentferry pair</code> prints a ticket that works once, for 10 minutes. Run <code>agentferry follow</code> with it on the other machine. After that the two know each other by key.</p>
+        <p><a class="link" href="#tokens">See what each machine gets</a></p>
       </div>
       <div class="pb__device" data-visual><div class="pb__screen">
-        <div class="af-pair ui" role="img" aria-label="A terminal: agentferry pair on the laptop prints a ticket, agentferry follow on agent-vm uses it, and agent-vm is paired and follows gmail">
-          <div class="af-term" aria-hidden="true">
-            <div class="af-term__bar"><span class="af-term__dots"><i></i><i></i><i></i></span><b>laptop</b><span>~ · zsh</span></div>
-            <div class="af-term__body">
-              <span class="af-term__ln"><span class="p">~ $</span> <span class="c">agentferry pair</span></span>
-              <span class="af-term__ln"><span class="m">ticket, one use, 10 minutes</span></span>
-              <span class="af-term__ln"><span class="a">af1q-7m2k-x9dh-4wrc</span></span>
-              <span class="af-term__ln x"> </span>
-              <span class="af-term__ln"><span class="p">~ $</span> <span class="c">ssh agent-vm</span></span>
-              <span class="af-term__ln"><span class="p">agent-vm $</span> <span class="c">agentferry follow af1q…4wrc</span></span>
-              <span class="af-term__ln"><span class="ok">✓</span> paired with laptop</span>
-              <span class="af-term__ln x"><span class="m">key</span>      ed25519 9f3c…a1e0</span>
-              <span class="af-term__ln"><span class="m">path</span>     same network</span>
-              <span class="af-term__ln"><span class="m">account</span>  <span class="a">gmail</span>  <span class="tag tag--live">live</span></span>
-              <span class="af-term__ln x"> </span>
-              <span class="af-term__ln x"><span class="p">agent-vm $</span> <span class="c">agentferry service install</span></span>
-              <span class="af-term__ln x"><span class="ok">✓</span> systemd user service</span>
-              <span class="af-term__ln x"><span class="p">agent-vm $</span> </span>
-            </div>
+        <div class="af-pair ui" data-af-run data-af-phone-still data-ui-pause-host role="img" aria-label="A terminal: agentferry pair on the laptop prints a one-time ticket; over ssh, agent-vm installs the service and follows the laptop with that ticket">
+          <div class="af-term" data-af-term aria-hidden="true">
+            <div class="af-term__bar"><span class="af-term__dots"><i></i><i></i><i></i></span><b>laptop</b><span>zsh</span></div>
+            <div class="af-term__body"><div class="af-term__track">
+              <span class="af-term__ln" data-cmd><span class="p">~ $</span> <span class="c">agentferry pair</span></span>
+              <span class="af-term__ln m" data-wait="300">On the other machine, within 10 min, run:</span>
+              <span class="af-term__ln"></span>
+              <span class="af-term__ln">agentferry follow <span class="a">af1pmrgczdeoirdu6zcnfs…q4wrc</span></span>
+              <span class="af-term__ln"></span>
+              <span class="af-term__ln m">The ticket works once.</span>
+              <span class="af-term__ln" data-cmd data-wait="500"><span class="p">~ $</span> <span class="c">ssh agent-vm</span></span>
+              <span class="af-term__ln" data-cmd data-wait="900"><span class="p">agent-vm $</span> <span class="c">agentferry service install</span></span>
+              <span class="af-term__ln" data-wait="600">installed and started /home/you/.config/systemd/user/agentferry.service</span>
+              <span class="af-term__ln m">on a machine nobody logs in to, also run: loginctl enable-linger $USER</span>
+              <span class="af-term__ln" data-cmd><span class="p">agent-vm $</span> <span class="c">agentferry follow <span class="a" data-paste>af1pmrgczdeoirdu6zcnfs…q4wrc</span></span></span>
+              <span class="af-term__ln" data-wait="1000">following laptop; this machine now uses its accounts (`agentferry status` shows them)</span>
+              <span class="af-term__ln" data-cmd><span class="p">agent-vm $</span> <span class="c">exit</span></span>
+              <span class="af-term__ln m">Connection to agent-vm closed.</span>
+              <span class="af-term__ln" data-prompt><span class="p">~ $</span> <span class="af-term__cur"></span></span>
+            </div></div>
           </div>
         </div>
       </div></div>
@@ -364,10 +367,10 @@
         <div class="span-5">
           <h2 id="tokens-h">The account and tokens each machine gets</h2>
           <ul class="rows" style="margin-top: var(--s-7)">
-            <li><span class="rows__name">Account choice</span><p>Which account the main machine uses, until you swap.</p><span class="rows__value is-sent">Sent</span></li>
-            <li><span class="rows__name">Live access token</span><p>Full scope, renewed while the main machine is up.</p><span class="rows__value is-sent">Hours, renewed</span></li>
-            <li><span class="rows__name">Standing token</span><p>Optional: one per account, so followers keep going with the laptop off.</p><span class="rows__value is-sent">If you add one</span></li>
-            <li><span class="rows__name">Refresh token</span><p>It stays on the main machine.</p><span class="rows__value">Never sent</span></li>
+            <li><span class="rows__name">Account choice</span><p>The account the source is signed in to.</p><span class="rows__value is-sent">Sent</span></li>
+            <li><span class="rows__name">Live access token</span><p>Full scope. The source refreshes it when a follower syncs.</p><span class="rows__value is-sent">Hours, renewed</span></li>
+            <li><span class="rows__name">Standing token</span><p>Optional, one per account, for when the source is off.</p><span class="rows__value is-sent">If you add one</span></li>
+            <li><span class="rows__name">Refresh token</span><p>Stays on the source.</p><span class="rows__value">Never sent</span></li>
             <li><span class="rows__name">MCP sign-ins</span><p>Each machine keeps its own.</p><span class="rows__value">Never sent</span></li>
           </ul>
         </div>
@@ -380,7 +383,7 @@
   <section class="section statement" id="ashore" data-moment="letters-assemble" data-moment-opts='{"spread": 0.7}' aria-labelledby="ashore-h">
     <div class="wrap">
       <h2 class="mo-la__type" id="ashore-h">Refresh tokens stay ashore.</h2>
-      <p class="mo-la__sub t-lead measure">A refresh token rotates on every use. Two machines sharing one log each other out, and reuse can revoke the session everywhere. agentferry never sends it.</p>
+      <p class="mo-la__sub t-lead measure">A refresh token changes each time it is used. Two machines sharing one sign each other out, and reuse can revoke the session. agentferry never sends it, and Claude Code on the source stays the only thing that refreshes.</p>
     </div>
   </section>
 
@@ -393,14 +396,22 @@
         <article class="card card--row card--open span-4 m-nolift">
           <div class="card__mark"><span class="ic-tile ic-tile--32"><img class="ic" src="assets/icons/claude.svg" alt="" width="40" height="40" loading="lazy" decoding="async" data-icon="claude"></span></div>
           <h3>Follows Claude Code logins</h3>
-          <p>Reads the macOS Keychain or the Linux credentials file. Sessions switch on their next request.</p>
-          <div class="panel panel--flush">
-            <div class="stage"><div class="at-rise fit" style="--fit-max:380px;--ax:max(24px, 50% - 190px);--ay:28px;--ay-sm:24px" data-ui-loop>
-              <div class="ui ui-notify" data-ui="notify">
-                <ul class="ui-notify__list" data-notify-list>
-                  <li class="ui-note"><span class="ui-avatar ui-note__av" data-tone="4">BB</span><span class="ui-note__text"><span class="ui-note__title">build-box now on gmail<time>now</time></span><span class="ui-note__body">Claude Code, on its next request</span></span></li>
-                  <li class="ui-note"><span class="ui-avatar ui-note__av" data-tone="3">AV</span><span class="ui-note__text"><span class="ui-note__title">agent-vm now on gmail<time>now</time></span><span class="ui-note__body">Claude Code, session kept running</span></span></li>
+          <p>Reads the macOS Keychain or the Linux credentials file. Running sessions switch on their next request.</p>
+          <div class="panel panel--flush af-notes-panel">
+            <div class="stage"><div class="at-rise fit" style="--fit-max:380px;--ax:max(24px, 50% - 190px);--ay:46px;--ay-sm:16px">
+              <div class="ui ui-notify" data-af-notes data-ui-loop style="--m-cycle: 4s">
+                <ul class="ui-notify__list">
+                  <li class="ui-note"><span class="ui-avatar ui-note__av" data-tone="3">AV</span><span class="ui-note__text"><span class="ui-note__title">agent-vm now on gmail<time>now</time></span><span class="ui-note__body">Claude Code, on its next request</span></span></li>
+                  <li class="ui-note"><span class="ui-avatar ui-note__av" data-tone="4">BB</span><span class="ui-note__text"><span class="ui-note__title">build-box now on gmail<time>4s</time></span><span class="ui-note__body">Session kept running</span></span></li>
+                  <li class="ui-note"><span class="ui-avatar ui-note__av" data-tone="2">HR</span><span class="ui-note__text"><span class="ui-note__title">herdr-remote now on gmail<time>8s</time></span><span class="ui-note__body">Claude Code and pi</span></span></li>
                 </ul>
+                <template>
+                  <li class="ui-note"><span class="ui-avatar ui-note__av" data-tone="1">GB</span><span class="ui-note__text"><span class="ui-note__title">gpu-box now on gmail<time>now</time></span><span class="ui-note__body">No restart needed</span></span></li>
+                  <li class="ui-note"><span class="ui-avatar ui-note__av" data-tone="5">AV</span><span class="ui-note__text"><span class="ui-note__title">agent-vm token renewed<time>now</time></span><span class="ui-note__body">Refreshed on the laptop, 7h 58m left</span></span></li>
+                  <li class="ui-note"><span class="ui-avatar ui-note__av" data-tone="3">AV</span><span class="ui-note__text"><span class="ui-note__title">agent-vm now on gmail<time>now</time></span><span class="ui-note__body">Claude Code, on its next request</span></span></li>
+                  <li class="ui-note"><span class="ui-avatar ui-note__av" data-tone="4">BB</span><span class="ui-note__text"><span class="ui-note__title">build-box now on gmail<time>now</time></span><span class="ui-note__body">Session kept running</span></span></li>
+                  <li class="ui-note"><span class="ui-avatar ui-note__av" data-tone="2">HR</span><span class="ui-note__text"><span class="ui-note__title">herdr-remote now on gmail<time>now</time></span><span class="ui-note__body">Claude Code and pi</span></span></li>
+                </template>
               </div>
             </div></div>
           </div>
@@ -408,10 +419,10 @@
         <article class="card card--row card--open span-4 m-nolift">
           <div class="card__mark"><span class="ic-tile ic-tile--32"><img class="ic ic-ink" src="assets/icons/openai.svg" alt="" width="39" height="40" loading="lazy" decoding="async" data-icon="openai"></span></div>
           <h3>Follows the Codex login</h3>
-          <p>Sends the ChatGPT login, never its refresh token. Live swapping is still being verified.</p>
+          <p>Sends the ChatGPT login without its refresh token. Live switching in a running Codex is not verified yet.</p>
           <div class="panel panel--flush">
             <div class="stage"><div class="at-right to-edge" style="--ax:24px;--ay:24px">
-              <div class="ui ui-panel ui-toggles" data-ui="toggles" aria-hidden="true">
+              <div class="ui ui-panel ui-toggles" data-ui="toggles" data-ui-still aria-hidden="true">
                 <div class="ui-head">
                   <svg class="ui-icon ui-toggles__ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.8 13 4v3.6c0 3-2.1 5.4-5 6.6-2.9-1.2-5-3.6-5-6.6V4z"/><path d="m5.8 8 1.6 1.6 3-3.2"/></svg>
                   <div class="ui-title">Codex on agent-vm</div>
@@ -420,7 +431,7 @@
                 </div>
                 <ul class="ui-toggles__list">
                   <li class="ui-tg"><span class="ui-tg__text"><span class="ui-tg__label">ChatGPT login</span><span class="ui-tg__sub">Follows the laptop</span></span><button class="ui-switch is-on" type="button" role="switch" aria-checked="true" tabindex="-1" aria-label="ChatGPT login"><i></i></button></li>
-                  <li class="ui-tg"><span class="ui-tg__text"><span class="ui-tg__label">Live swap</span><span class="ui-tg__sub">Still being verified</span></span><button class="ui-switch" type="button" role="switch" aria-checked="false" tabindex="-1" aria-label="Live swap"><i></i></button></li>
+                  <li class="ui-tg"><span class="ui-tg__text"><span class="ui-tg__label">Live switch</span><span class="ui-tg__sub">Not verified yet</span></span><button class="ui-switch" type="button" role="switch" aria-checked="false" tabindex="-1" aria-label="Live switch"><i></i></button></li>
                   <li class="ui-tg"><span class="ui-tg__text"><span class="ui-tg__label">Refresh token</span><span class="ui-tg__sub">Stays on the laptop</span></span><button class="ui-switch" type="button" role="switch" aria-checked="false" tabindex="-1" aria-label="Refresh token"><i></i></button></li>
                 </ul>
               </div>
@@ -430,11 +441,11 @@
         <article class="card card--row card--open span-4 m-nolift">
           <div class="card__mark"><span class="ic-tile ic-tile--32"><img class="ic" src="assets/icons/json.svg" alt="" width="40" height="40" loading="lazy" decoding="async" data-icon="file:json"></span></div>
           <h3>Follows pi and other coding agents</h3>
-          <p>A file adapter, set up in settings, follows any harness whose login is a JSON file.</p>
+          <p>A file adapter follows any harness whose login is one JSON file.</p>
           <div class="panel panel--flush">
             <div class="stage"><div class="at-corner" style="--w:calc(100% - 48px);--ax:24px;--ay:24px">
               <div class="ui ui-panel af-cfg" aria-hidden="true">
-                <div class="ui-head"><div class="ui-title">adapters.json</div><span class="ui-spacer"></span><div class="ui-meta">~/.config/agentferry</div></div>
+                <div class="ui-head"><div class="ui-title">adapters.json</div><span class="ui-spacer"></span><div class="ui-meta">$AGENTFERRY_HOME</div></div>
 <pre class="af-cfg__code">{ "adapters": [ {
   "name": "pi",
   "path": "~/.pi/agent/auth.json",
@@ -455,7 +466,7 @@
     <div class="wrap">
       <div class="grid">
         <h2 class="span-5" id="networks-h">Four network paths, the best one picked for you</h2>
-        <p class="span-6 start-7 t-lead">Built on Iroh: QUIC, an ed25519 key per install, encrypted end to end. A tailnet is one more path, and no VPN is needed. Relays only forward ciphertext.</p>
+        <p class="span-6 start-7 t-lead">Built on Iroh: QUIC with an ed25519 key per install, encrypted end to end. A tailnet is one more path, and you don't need a VPN. Relays only see ciphertext.</p>
       </div>
       <div class="frame fill" style="margin-top: var(--s-7)">
         <div class="dg" data-diagram><script type="application/json">{"layout": "free", "alt": "The laptop reaches agent-vm over the best of four paths: directly on the same network, which is in use, with a tailnet, the internet and a relay standing by.", "ground": "dots", "nodes": [{"id": "lap", "label": "laptop", "icon": "ui:laptop", "meta": "source", "at": [0.11, 0.5], "atCompact": [0.5, 0.07]}, {"id": "lan", "label": "Same network", "icon": "ui:wifi", "meta": "in use", "done": true, "at": [0.5, 0.14], "atCompact": [0.5, 0.27]}, {"id": "ts", "label": "Tailnet", "icon": "tailscale", "meta": "standby", "at": [0.5, 0.38], "atCompact": [0.5, 0.42]}, {"id": "net", "label": "Internet", "icon": "ui:globe", "meta": "standby", "at": [0.5, 0.62], "atCompact": [0.5, 0.57]}, {"id": "rl", "label": "Relay", "icon": "ui:radio-tower", "meta": "standby", "at": [0.5, 0.86], "atCompact": [0.5, 0.72]}, {"id": "vm", "label": "agent-vm", "icon": "ui:server", "meta": "follower", "done": true, "at": [0.89, 0.5], "atCompact": [0.5, 0.93]}], "edges": [{"from": "lap", "to": "lan", "curve": "curve"}, {"from": "lan", "to": "vm", "curve": "curve"}, {"from": "lap", "to": "ts", "curve": "curve", "idle": true}, {"from": "ts", "to": "vm", "curve": "curve", "idle": true}, {"from": "lap", "to": "net", "curve": "curve", "idle": true}, {"from": "net", "to": "vm", "curve": "curve", "idle": true}, {"from": "lap", "to": "rl", "curve": "curve", "idle": true}, {"from": "rl", "to": "vm", "curve": "curve", "idle": true}]}</script></div>
@@ -463,36 +474,33 @@
     </div>
   </section>
 
-  <section class="section" id="security" style="--hm: 2" aria-labelledby="security-h">
+  <section class="section" id="security" aria-labelledby="security-h">
     <div class="wrap">
       <div class="grid fill">
         <div class="span-5">
           <h2 id="security-h">Only paired machines connect</h2>
           <ul class="rows" style="margin-top: var(--s-7)">
-            <li><span class="rows__name">Owner-only files</span><p>Followers keep what they hold in files only your user can read.</p></li>
-            <li><span class="rows__name">Generation numbers</span><p>Every message carries one; a follower ignores anything older.</p></li>
-            <li><span class="rows__name">Unpair deletes</span><p><code>agentferry unpair</code> tells the machine to delete what it holds.</p></li>
-            <li><span class="rows__name">Revocable tokens</span><p>Revoke a standing token on claude.ai at any time.</p></li>
+            <li><span class="rows__name">Owner-only files</span><p>Followers keep tokens in files only your user can read.</p></li>
+            <li><span class="rows__name">Generation numbers</span><p>Each update carries one, so a follower ignores replays.</p></li>
+            <li><span class="rows__name">Unpair deletes</span><p><code>agentferry unpair</code> makes the follower delete its credentials.</p></li>
+            <li><span class="rows__name">Remote sign-in is opt-in</span><p>Off until the source allows a follower. It opens only https sign-in pages.</p></li>
           </ul>
         </div>
-        <div class="frame frame--fill span-6 start-7" role="img" aria-label="A terminal on the laptop: agentferry unpair build-box, and build-box confirms it deleted its tokens">
+        <div class="frame frame--fill span-6 start-7" role="img" aria-label="A terminal on the laptop: agentferry unpair build-box, then agentferry status lists the two followers left">
           <div class="af-term" aria-hidden="true">
-            <div class="af-term__bar"><span class="af-term__dots"><i></i><i></i><i></i></span><b>laptop</b><span>~ · zsh</span></div>
-            <div class="af-term__body">
+            <div class="af-term__bar"><span class="af-term__dots"><i></i><i></i><i></i></span><b>laptop</b><span>zsh</span></div>
+            <div class="af-term__body"><div class="af-term__track">
               <span class="af-term__ln"><span class="p">~ $</span> <span class="c">agentferry unpair build-box</span></span>
-              <span class="af-term__ln"><span class="m">asking build-box to delete</span></span>
-              <span class="af-term__ln"><span class="ok">✓</span> 2 standing tokens deleted</span>
-              <span class="af-term__ln"><span class="ok">✓</span> live token deleted</span>
-              <span class="af-term__ln"><span class="ok">✓</span> key forgotten</span>
-              <span class="af-term__ln"> </span>
+              <span class="af-term__ln">unpaired build-box</span>
               <span class="af-term__ln"><span class="p">~ $</span> <span class="c">agentferry status</span></span>
-              <span class="af-term__ln"><span class="m">follower       account  token</span></span>
-              <span class="af-term__ln"><span class="k">agent-vm</span>       gmail    <span class="tag tag--live">live</span></span>
-              <span class="af-term__ln"><span class="k">herdr-remote</span>   gmail    <span class="tag tag--stand">standing</span></span>
-              <span class="af-term__ln"> </span>
-              <span class="af-term__ln"><span class="ok">✓</span> 2 followers in sync</span>
-              <span class="af-term__ln"><span class="p">~ $</span> </span>
-            </div>
+              <span class="af-term__ln">agentferry 0.4.1 on laptop (node 7c2e9a41f0)</span>
+              <span class="af-term__ln">source for: claude, codex</span>
+              <span class="af-term__ln">followers: agent-vm (3f9a1c2b7e, connected), herdr-remote (5d07c1a9e4, connected)</span>
+              <span class="af-term__ln">remote sign-in: off (`agentferry remote-auth allow &lt;follower&gt;`, or AGENTFERRY_REMOTE_AUTH=1)</span>
+              <span class="af-term__ln">claude   source    you@gmail.com  live, expires in 7h 58m, 0 standing</span>
+              <span class="af-term__ln">codex    source    you@work.dev   live, expires in 9h 41m, 0 standing</span>
+              <span class="af-term__ln"><span class="p">~ $</span> <span class="af-term__cur"></span></span>
+            </div></div>
           </div>
         </div>
       </div>
@@ -506,11 +514,10 @@
           <h2 id="faq-h">Questions</h2>
         </div>
         <div class="faq span-6 start-7">
-          <div class="faq__item"><h3>What if the main machine is off?</h3><p>Followers keep working on each account’s standing token. An account without one works only while the main machine is up.</p></div>
-          <div class="faq__item"><h3>Do my machines need Tailscale or a VPN?</h3><p>No. Machines meet on the same network, across the internet or through a relay. A tailnet is one more path.</p></div>
-          <div class="faq__item"><h3>Is there a Claude Code plugin for agentferry?</h3><p>Yes: <code>/agentferry status</code>, <code>/agentferry follow</code> and a SessionStart hook, so no session starts on stale credentials.</p></div>
-          <div class="faq__item faq__item--wide"><h3>Does Codex switch accounts live?</h3><p>Codex is built in and follows the ChatGPT login. Its live behaviour is still being verified.</p></div>
-          <div class="faq__item faq__item--wide"><h3>How does agentferry run on each machine?</h3><p><code>agentferry service install</code> sets it up as a launchd or systemd user service on each machine.</p></div>
+          <div class="faq__item"><h3>What if the main machine is off?</h3><p>Followers keep their live token for a few hours, and a standing token after that.</p></div>
+          <div class="faq__item"><h3>Do my machines need Tailscale or a VPN?</h3><p>No. Machines connect on the same network, over the internet or through a relay.</p></div>
+          <div class="faq__item"><h3>Is there a Claude Code plugin?</h3><p>Yes: <code>/agentferry</code>, and a hook so no session starts on a stale token.</p></div>
+          <div class="faq__item faq__item--wide"><h3>Does it work with herdr?</h3><p>Yes. The herdr plugin shows each agent's account, and the Herdr app mod adds a Logins panel.</p></div>
           <div class="faq__item"><h3>Does my provider allow several machines?</h3><p>Check its terms on machines and concurrent sessions before you pair.</p></div>
         </div>
       </div>
@@ -522,15 +529,15 @@
   <div class="wrap">
     <div class="closing__cta close--type">
       <div class="section-head">
-        <h2 id="close-h">Install agentferry from source</h2>
-        <p><code>cargo install --git https://github.com/ailio-technologies-inc/agentferry</code>, then <code>agentferry service install</code>.</p>
+        <h2 id="close-h">Install agentferry on every machine</h2>
+        <p><code>curl -fsSL https://raw.githubusercontent.com/ailio-technologies-inc/agentferry/main/install.sh | sh</code>, then <code>agentferry service install</code>.</p>
       </div>
       <a class="btn btn--primary btn--xl btn--wide" href="https://github.com/ailio-technologies-inc/agentferry">View on GitHub<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>
     </div>
     <div class="closing__links">
       <div class="grid">
         <div class="span-4 stack-4">
-          <a class="nav__logo" href="#top"><span class="mark" data-mark="ring" aria-hidden="true"></span>agentferry</a>
+          <a class="nav__logo" href="#top"><img src="assets/brand/icon.svg" alt="" width="24" height="24">agentferry</a>
           <p class="footer__lede">Open-source account sync for coding agents.</p>
         </div>
         <div class="span-2 footer__col"><h3>Machines</h3><ul><li><a href="#machines">Status</a></li><li><a href="#pair">Pairing</a></li></ul></div>
@@ -541,7 +548,7 @@
       <div class="footer__legal">
         <span>&copy; 2026 <a href="https://ailio.dev">Ailio</a> &nbsp; MIT or Apache-2.0</span>
         <div class="socials"></div>
-        <span class="credits">Claude Code, Codex, pi and Tailscale are trademarks of their owners; agentferry is not affiliated with them. Product names and logos are trademarks of their owners.</span>
+        <span class="credits">Claude Code, Codex, pi, herdr and Tailscale are trademarks of their owners; agentferry is not affiliated with them.</span>
       </div>
     </div>
   </div>
@@ -556,5 +563,7 @@
 <script type="module" src="assets/layout/layout.js"></script>
 <script type="module" src="assets/diagrams/mount.js"></script>
 <script type="module" src="assets/scenes/scenes.js"></script>
+<script type="module" src="assets/af/term.js"></script>
+<script type="module" src="assets/af/notes.js"></script>
 </body>
 </html>

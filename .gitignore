@@ -1,2 +1,6 @@
 /target
 .env
+site/.taste-skill/
+site/shots/
+site/names.json
+site/public/.taste-skill/
