@@ -519,8 +519,11 @@ fn print_status(s: &Status) {
                     Some(update::Channel::Prerelease) => "prerelease",
                     _ => "stable",
                 },
-                u.interval_secs
-                    .map_or("?".into(), |s| format!("{}h", s as f64 / 3600.0))
+                u.interval_secs.map_or("?".into(), |s| match s {
+                    s if s % 3600 == 0 => format!("{}h", s / 3600),
+                    s if s % 60 == 0 => format!("{}m", s / 60),
+                    s => format!("{s}s"),
+                })
             )
         } else {
             "auto-update off".into()
