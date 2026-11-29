@@ -37,7 +37,22 @@ pub struct RefreshReport {
     /// Which machine's Claude Code it ran on.
     #[serde(default)]
     pub source: Option<String>,
+    /// It failed because someone else (Claude Code, a sign-in) changed the stored credentials meanwhile.
+    #[serde(default)]
+    pub changed_elsewhere: bool,
 }
+
+/// Someone else changed the stored credentials while a forced refresh was preparing or restoring them.
+#[derive(Debug)]
+pub struct ChangedElsewhere(pub &'static str);
+
+impl std::fmt::Display for ChangedElsewhere {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.0)
+    }
+}
+
+impl std::error::Error for ChangedElsewhere {}
 
 impl RefreshReport {
     pub fn not_run(ok: bool, message: impl Into<String>, expires_at: Option<i64>) -> RefreshReport {
@@ -48,6 +63,7 @@ impl RefreshReport {
             expires_at,
             previous_expires_at: expires_at,
             source: None,
+            changed_elsewhere: false,
         }
     }
 }
@@ -301,9 +317,9 @@ pub fn prepare(store: &dyn CredentialStore, harness: &str, now: i64) -> Result<P
 /// Writes the marked text, only if the store still holds what `prepare` read.
 pub fn mark(store: &dyn CredentialStore, p: &Prepared) -> Result<()> {
     if store.read_raw()?.as_deref() != Some(p.original.as_str()) {
-        bail!(
+        bail!(ChangedElsewhere(
             "the credentials changed while preparing (Claude Code wrote them?); nothing was changed"
-        );
+        ));
     }
     store.write_raw(&p.marked)
 }
@@ -326,7 +342,9 @@ pub fn recover(store: &dyn CredentialStore, pending: &Pending) -> Result<bool> {
         &pending.original_expires_text,
     )?;
     if store.read_raw()?.as_deref() != Some(now_text.as_str()) {
-        bail!("the credentials changed while restoring their expiry; left as they are");
+        bail!(ChangedElsewhere(
+            "the credentials changed while restoring their expiry; left as they are"
+        ));
     }
     store.write_raw(&restored)?;
     Ok(true)
@@ -352,9 +370,11 @@ pub fn finish(store: &dyn CredentialStore, p: &Prepared, run: &str, now: i64) ->
                 expires_at: Some(exp),
                 previous_expires_at: previous,
                 source: None,
+                changed_elsewhere: false,
             };
         }
-        // A new token whose expiry did not move forward: not ours to undo.
+        // A new token whose expiry did not move forward: not ours to undo. Not counted as changed elsewhere: it is not
+        // known to be fresh.
         return RefreshReport {
             ok: false,
             ran: true,
@@ -364,12 +384,20 @@ pub fn finish(store: &dyn CredentialStore, p: &Prepared, run: &str, now: i64) ->
             expires_at: Some(exp),
             previous_expires_at: previous,
             source: None,
+            changed_elsewhere: false,
         };
     }
+    let mut changed_elsewhere = false;
     let restored = match recover(store, &p.pending) {
         Ok(true) => "the original expiry was restored".to_string(),
-        Ok(false) => "the credentials changed, so they were left as they are".to_string(),
-        Err(e) => format!("restoring the original expiry failed: {e:#}"),
+        Ok(false) => {
+            changed_elsewhere = true;
+            "the credentials changed, so they were left as they are".to_string()
+        }
+        Err(e) => {
+            changed_elsewhere = e.downcast_ref::<ChangedElsewhere>().is_some();
+            format!("restoring the original expiry failed: {e:#}")
+        }
     };
     RefreshReport {
         ok: false,
@@ -378,6 +406,7 @@ pub fn finish(store: &dyn CredentialStore, p: &Prepared, run: &str, now: i64) ->
         expires_at: previous,
         previous_expires_at: previous,
         source: None,
+        changed_elsewhere,
     }
 }
 
@@ -515,6 +544,7 @@ mod tests {
         let r = finish(&store, &p, "exit 0", now);
         assert!(!r.ok && r.ran);
         assert!(r.message.contains("restored"), "{}", r.message);
+        assert!(!r.changed_elsewhere);
         assert_eq!(store.get().unwrap(), original, "byte for byte");
         assert_eq!(store.writes.lock().unwrap().len(), 2, "marked, restored");
 
@@ -540,7 +570,16 @@ mod tests {
         store.set(&other);
         let r = finish(&store, &p, "timed out", now);
         assert!(!r.ok && r.message.contains("left as"), "{}", r.message);
+        // Not known to be fresh (its expiry did not move forward), so not counted as changed elsewhere: the keepalive's
+        // fallback stays allowed.
+        assert!(!r.changed_elsewhere);
         assert_eq!(store.get().unwrap(), other);
+        // The same token, no longer marked (someone put an expiry back): changed elsewhere.
+        store.set(&original);
+        mark(&store, &p).unwrap();
+        store.set(&original.replace("user:inference", "user:other"));
+        let r = finish(&store, &p, "exit 0", now);
+        assert!(!r.ok && r.changed_elsewhere, "{}", r.message);
     }
 
     #[test]
@@ -559,7 +598,8 @@ mod tests {
         let p = prepare(&store, "claude", now).unwrap();
         assert!(p.pending.marker < now + 1);
         store.set(&creds("CHANGED", now + 1));
-        assert!(mark(&store, &p).is_err());
+        let e = mark(&store, &p).unwrap_err();
+        assert!(e.downcast_ref::<ChangedElsewhere>().is_some(), "{e:#}");
         assert!(store.writes.lock().unwrap().is_empty());
     }
 

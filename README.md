@@ -188,9 +188,9 @@ out, uses or sends the refresh token.
 - **When:** a follower connects and the token is due: less than `AGENTFERRY_REFRESH_MIN_LEFT` (4h) left, or more than
   half its life used. Also `agentferry refresh [--force]`: on the source it refreshes there; on a follower it asks the
   source and waits for the fresh token. With `AGENTFERRY_HOST_KEEPALIVE=1` the source also refreshes on its own as soon as
-  the token is due.
+  the token is due, and if that fails it falls back to a plain `claude -p` run near expiry.
 - **How:** agentferry rewrites only `claudeAiOauth.expiresAt` in the source's credentials (the Keychain item
-  `Claude Code-credentials` through `security`, or `~/.claude/.credentials.json`) to an hour ago, keeping every other
+  `Claude Code-credentials`, updated in place through the Security framework, or `~/.claude/.credentials.json`) to an hour ago, keeping every other
   byte, and runs `claude -p "Reply with OK."`. Claude Code sees an expired token and refreshes it, as it would at expiry.
   agentferry then checks that the token changed and its expiry moved forward, and publishes it. If Claude Code did not
   refresh, the original expiry is put back, and the failure is logged and shown in `status`. The marked token is never

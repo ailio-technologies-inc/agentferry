@@ -127,6 +127,17 @@ pub struct KeepaliveStatus {
     pub last_result: Option<String>,
     /// Runs since the daemon started.
     pub runs: u64,
+    /// With refresh on sync, where the fields above are the forced refreshes: the plain near-expiry `claude -p` keepalive
+    /// stands in, because the last forced refresh failed for a reason other than someone else changing the credentials.
+    #[serde(default)]
+    pub fallback_active: bool,
+    /// The plain keepalive's own runs while standing in: when it last ran, how that went, runs since the daemon started.
+    #[serde(default)]
+    pub fallback_last_run_at: Option<i64>,
+    #[serde(default)]
+    pub fallback_last_result: Option<String>,
+    #[serde(default)]
+    pub fallback_runs: u64,
 }
 
 /// Whether the keepalive should run now: the live token is within twice the margin of its expiry, and the last run is at
@@ -139,6 +150,14 @@ pub fn keepalive_due(
     cooldown_ms: i64,
 ) -> bool {
     expires_at - now <= 2 * margin_ms && last_run_at.is_none_or(|t| now - t >= cooldown_ms)
+}
+
+/// With refresh on sync, whether the plain keepalive stands in for the forced refresh: none runs now, and the last one
+/// failed for a reason other than someone else changing the credentials meanwhile (a refused Keychain write, no refresh
+/// token, Claude Code not refreshing). Then the 0.3 keepalive runs `claude -p` near expiry as well, so the token never
+/// lacks a way to renew.
+pub fn keepalive_fallback(last: Option<&crate::state::RefreshRecord>, running: bool) -> bool {
+    !running && last.is_some_and(|r| !r.ok && !r.changed_elsewhere)
 }
 
 /// Refresh on sync (`refresh.rs`): the settings and the last forced refresh.
@@ -1153,9 +1172,28 @@ async fn poll_sources(inner: &Arc<Inner>) {
             if inner.cfg.keepalive {
                 if inner.cfg.refresh.on_sync && has_store(inner, &h) {
                     // Proactive: a forced refresh once the token is due (half its life, or less than the minimum left).
-                    auto_refresh(inner, &h, "keepalive");
+                    let started = auto_refresh(inner, &h, "keepalive");
+                    // And if forced refreshes fail, the plain near-expiry keepalive too.
+                    let last = lock(&inner.shared).state.refresh.clone();
+                    let running = lock(&inner.refresh_rt).running.is_some();
+                    let fallback = !started && keepalive_fallback(last.as_ref(), running);
+                    let changed = {
+                        let mut k = lock(&inner.keepalive);
+                        let was = k.fallback_active;
+                        // While a forced refresh runs, keep showing what the last one left.
+                        if !started && !running {
+                            k.fallback_active = fallback;
+                        }
+                        k.fallback_active != was
+                    };
+                    if changed {
+                        inner.bump();
+                    }
+                    if fallback {
+                        maybekeep_openalive(inner, &h, &live, true);
+                    }
                 } else {
-                    maybekeep_openalive(inner, &h, &live);
+                    maybekeep_openalive(inner, &h, &live, false);
                 }
             }
         }
@@ -1268,7 +1306,8 @@ fn refresh_decision(inner: &Inner, harness: &str, force: bool) -> (Decision, Opt
 }
 
 /// Starts a forced refresh in the background if one is due (a follower connected, the keepalive); otherwise nothing.
-fn auto_refresh(inner: &Arc<Inner>, harness: &str, trigger: &str) {
+/// Returns whether it started one.
+fn auto_refresh(inner: &Arc<Inner>, harness: &str, trigger: &str) -> bool {
     if !has_store(inner, harness)
         || !lock(&inner.shared)
             .state
@@ -1276,10 +1315,10 @@ fn auto_refresh(inner: &Arc<Inner>, harness: &str, trigger: &str) {
             .iter()
             .any(|s| s == harness)
     {
-        return;
+        return false;
     }
     if refresh_decision(inner, harness, false).0 != Decision::Run {
-        return;
+        return false;
     }
     let inner = inner.clone();
     let harness = harness.to_string();
@@ -1287,6 +1326,7 @@ fn auto_refresh(inner: &Arc<Inner>, harness: &str, trigger: &str) {
     tokio::spawn(async move {
         run_refresh(&inner, &harness, false, trigger).await;
     });
+    true
 }
 
 /// A forced refresh on this machine (the source), with its guard rails; see `refresh.rs`. Records attempts in the state
@@ -1439,6 +1479,7 @@ async fn forced_refresh(
         expires_at: None,
         previous_expires_at: None,
         source: None,
+        changed_elsewhere: false,
     };
     let (s, h) = (store.clone(), harness.to_string());
     let prepared = match tokio::task::spawn_blocking(move || refresh::prepare(&*s, &h, now)).await {
@@ -1469,7 +1510,10 @@ async fn forced_refresh(
             // The write may have half happened (a Keychain write that did not read back): put the expiry back if so.
             let (s, p) = (store.clone(), prepared.pending.clone());
             let _ = tokio::task::spawn_blocking(move || refresh::recover(&*s, &p)).await;
-            failed(format!("marking the token expired failed: {e:#}"))
+            RefreshReport {
+                changed_elsewhere: e.downcast_ref::<refresh::ChangedElsewhere>().is_some(),
+                ..failed(format!("marking the token expired failed: {e:#}"))
+            }
         }
         Err(e) => failed(format!("{e}")),
     };
@@ -1514,6 +1558,7 @@ fn record_refresh(inner: &Inner, at: i64, trigger: &str, r: &RefreshReport) {
         expires_at: r.expires_at,
         previous_expires_at: r.previous_expires_at,
         attempts,
+        changed_elsewhere: r.changed_elsewhere,
     });
     if let Err(e) = inner.store.save_state(&sh.state) {
         warn!(error = %e, "saving state");
@@ -1587,8 +1632,9 @@ fn publish(inner: &Inner, harness: &str, account: Account, live: Live) -> Result
 }
 
 /// With `AGENTFERRY_HOST_KEEPALIVE=1`, a minimal `claude -p` run shortly before the token expires, so Claude Code itself
-/// refreshes it (Claude Code stays the only refresher). At most once every ten minutes.
-fn maybekeep_openalive(inner: &Arc<Inner>, harness: &str, live: &Live) {
+/// refreshes it (Claude Code stays the only refresher). At most once every ten minutes. `fallback`: standing in for a
+/// failing forced refresh (`keepalive_fallback`), recorded in the keepalive's `fallback_*` fields.
+fn maybekeep_openalive(inner: &Arc<Inner>, harness: &str, live: &Live, fallback: bool) {
     if !inner.cfg.keepalive || harness != "claude" {
         return;
     }
@@ -1596,22 +1642,38 @@ fn maybekeep_openalive(inner: &Arc<Inner>, harness: &str, live: &Live) {
     let now = now_ms();
     {
         let mut k = lock(&inner.keepalive);
+        let k = &mut *k;
+        let (last_run_at, last_result, runs) = if fallback {
+            (
+                &mut k.fallback_last_run_at,
+                &mut k.fallback_last_result,
+                &mut k.fallback_runs,
+            )
+        } else {
+            (&mut k.last_run_at, &mut k.last_result, &mut k.runs)
+        };
         if !keepalive_due(
             exp,
             now,
             inner.margin_ms(),
-            k.last_run_at,
+            *last_run_at,
             inner.cfg.keepalive_cooldown.as_millis() as i64,
         ) {
             return;
         }
-        k.last_run_at = Some(now);
-        k.last_result = Some("running".into());
-        k.runs += 1;
+        *last_run_at = Some(now);
+        *last_result = Some("running".into());
+        *runs += 1;
     }
     inner.bump();
     let bin = inner.cfg.claude.bin.clone();
-    info!("live token near expiry: running `claude -p` so Claude Code refreshes it");
+    if fallback {
+        warn!(
+            "the last forced refresh failed and the live token is near expiry: running `claude -p` so Claude Code refreshes it"
+        );
+    } else {
+        info!("live token near expiry: running `claude -p` so Claude Code refreshes it");
+    }
     let inner = inner.clone();
     tokio::spawn(async move {
         let run = tokio::process::Command::new(&bin)
@@ -1639,7 +1701,13 @@ fn maybekeep_openalive(inner: &Arc<Inner>, harness: &str, live: &Live) {
                 "timed out".into()
             }
         };
-        lock(&inner.keepalive).last_result = Some(result);
+        let mut k = lock(&inner.keepalive);
+        if fallback {
+            k.fallback_last_result = Some(result);
+        } else {
+            k.last_result = Some(result);
+        }
+        drop(k);
         inner.bump();
     });
 }
@@ -2786,6 +2854,24 @@ mod tests {
             Some(ran),
             ten_min
         ));
+    }
+
+    #[test]
+    fn the_plain_keepalive_stands_in_when_forced_refreshes_fail() {
+        let rec = |ok: bool, changed_elsewhere: bool| crate::state::RefreshRecord {
+            ok,
+            changed_elsewhere,
+            message: "marking the token expired failed: the Keychain item is too large".into(),
+            ..Default::default()
+        };
+        // None yet (it is attempted before the token is near expiry), or the last one worked: not needed.
+        assert!(!keepalive_fallback(None, false));
+        assert!(!keepalive_fallback(Some(&rec(true, false)), false));
+        // It failed: stand in, unless one runs now.
+        assert!(keepalive_fallback(Some(&rec(false, false)), false));
+        assert!(!keepalive_fallback(Some(&rec(false, false)), true));
+        // Someone else changed the credentials meanwhile (Claude Code refreshed on its own): not a failure to cover.
+        assert!(!keepalive_fallback(Some(&rec(false, true)), false));
     }
 
     #[test]

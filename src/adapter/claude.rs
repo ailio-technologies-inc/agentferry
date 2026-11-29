@@ -50,11 +50,12 @@ pub struct Claude {
 impl Claude {
     pub fn new(cfg: ClaudeConfig) -> Claude {
         let store: Arc<dyn CredentialStore> = match &cfg.keychain_service {
-            Some(service) => Arc::new(KeychainStore {
-                service: service.clone(),
-                security_bin: cfg.security_bin.clone(),
-                keychain: None,
-            }),
+            Some(service) => Arc::new(KeychainStore::new(
+                service,
+                &cfg.security_bin,
+                None,
+                cfg.keychain_native,
+            )),
             None => Arc::new(FileStore {
                 path: cfg.credentials.clone(),
             }),
@@ -260,6 +261,7 @@ mod tests {
             settings: dir.join(".claude.json"),
             bin: "claude".into(),
             security_bin: "security".into(),
+            keychain_native: false,
         })
     }
 

@@ -1,7 +1,21 @@
 # Changelog
 
-## Unreleased
+## 0.4.1 (2026-11-29)
 
+- macOS: the forced refresh updates the Keychain item natively, through the Security framework (`SecItemUpdate` with
+  the new data only), instead of `security -i`. 0.4.0 refused to write Claude Code's item once it held more than about
+  2 KB (`security -i` reads lines of at most 4096 bytes), which an item with `mcpOAuth` entries soon does (36 KB on the
+  machine it was found on). The same item is updated in place, so its label, comment and access list are unchanged and
+  Claude Code keeps its access; there is no size limit and nothing is put on a command line. agentferry never deletes
+  and recreates the item: if it cannot be updated in place the refresh is refused and says why. Keychain prompts are
+  off for these calls (one that would prompt fails instead). Reads still go through `security` when the item's access
+  list allows only it. `AGENTFERRY_KEYCHAIN_NATIVE=0` goes back to `security` alone, which stays the fallback when the
+  native call is unavailable, with its size guard. The write is read back and compared, as before.
+- Keepalive fallback: with refresh on sync on, when a forced refresh fails for a reason other than someone else changing
+  the credentials meanwhile, the keepalive also runs the 0.3 near-expiry `claude -p`, so a source (and its followers) is
+  never left without a way to renew. `status` shows both: the forced refresh, and the fallback `claude -p` keepalive with
+  whether it stands in and its last run (`--json`: `keepalive.fallback_active`, `fallback_last_run_at`,
+  `fallback_last_result`, `fallback_runs`; `refresh.last.changed_elsewhere`).
 - A mod for the Herdr desktop app (`herdr-app/`, `node herdr-app/install.mjs --layout`). It adds a status bar item with
   this computer's role and its login's time left, a Logins sidebar section with an auth badge per Herdr machine and per
   Claude Code or Codex agent, and a panel with roles, accounts, update, keepalive and refresh state. From the panel you

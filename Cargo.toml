@@ -1,6 +1,6 @@
 [package]
 name = "agentferry"
-version = "0.4.0"
+version = "0.4.1"
 edition = "2024"
 description = "Keep every machine your coding agents run on signed in as your main machine's account, peer to peer over Iroh"
 license = "MIT OR Apache-2.0"
@@ -31,6 +31,11 @@ tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 url = "2.5.9"
 webpki-roots = "1"
+
+# The Keychain item is updated in place through the Security framework (no size limit, nothing on a command line).
+[target.'cfg(target_os = "macos")'.dependencies]
+core-foundation = "0.10"
+security-framework = "3.7"
 
 [dev-dependencies]
 minisign = "0.10.0"
