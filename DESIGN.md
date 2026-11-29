@@ -138,3 +138,62 @@ Unit: credentials parse and atomic write (live vs standing, field passthrough, r
 trip and expiry, protocol framing, generation ordering. Integration (in process, relays disabled, loopback): pair, follow, add an
 account, switch the host's account → the follower's file changes; host stops → follower keeps working and falls back to the
 standing credential at live expiry; unpair → follower deletes credentials; a stranger's node id is refused.
+
+## Decisions made while building (2026-11-28)
+
+Where this document was silent, the build chose the simplest sound option:
+
+- **Roles.** `agentferry host [<harness>…]` sets the harnesses this machine is the source for (`--none` clears). `agentferry
+  pair` on a machine that is the source for nothing makes it the source for `claude`, so the quick start needs no `host` step.
+  A follower follows every harness its source publishes except the ones it is itself a source for. A follower has one source;
+  `follow` with a ticket from a different source is refused until `unpair`.
+- **Pairing on the wire.** An unpaired node id gets a connection only while a ticket secret is outstanding, and only if its
+  first message (within 10 s) is `Pair { proto, secret, label }` with a valid secret; anything else is closed without a reply.
+  The source answers `Paired { label }`, both sides record each other, and that connection closes; the follower then opens
+  its normal session with `Hello`. Outstanding secrets live in memory only: restarting the source's daemon voids unused
+  tickets.
+- **Ticket.** `af1` + lowercase RFC 4648 base32 (no padding) of JSON `{ addr: EndpointAddr, secret: 128-bit hex,
+  expires_at: unix ms }`. Whitespace inside a pasted ticket is ignored.
+- **Messages.** `Hello` carries per-harness maps: `last_generation { harness: u64 }` and `accounts_version { harness: u64 }`.
+  `Selection { harness, generation, account_id, label, live: Option<{ expires_at, credential }> }`, where `credential` is the
+  adapter's JSON (for claude, the `claudeAiOauth` subset below). `Accounts { harness, version, accounts }` always carries the
+  whole set. Frames are a 4-byte big-endian length and JSON, at most 1 MiB.
+- **Generations.** A source publishes `max(last + 1, now_ms)`, so generations keep increasing across restarts even if its
+  state is lost. A follower applies only a generation greater than the last it applied, per harness.
+- **Claude live credential.** A whitelist of `claudeAiOauth` fields: `accessToken`, `expiresAt`, `scopes`, `subscriptionType`,
+  `subscriptionTypeSource`, `rateLimitTier`, `organizationUuid`, `accountUuid`. Unknown future fields stay on the source too.
+  The follower replaces `claudeAiOauth` in its file and keeps the file's other top-level keys (its own `mcpOAuth`).
+- **Standing accounts.** `account add` registers the token for the harness's current account on the source (`--account <id>`
+  for another). A new token for the same account replaces the old one. Claude's expiry is `added_at + 365 days`; it is stored
+  with the non-secret `subscriptionType`, `subscriptionTypeSource`, `rateLimitTier` and `organizationUuid` of the current
+  login, and written with `scopes: ["user:inference"]`. `--token` only takes `-` (stdin): a token in argv lands in shell
+  history.
+- **Fallback.** A follower writes the live credential while it has more than `AGENTFERRY_LIVE_MARGIN_SECS` (300) left (or has
+  no expiry), else the account's unexpired standing credential, else leaves the file and logs a warning. A standing credential
+  removed on the source is removed from the file too. A follower re-checks every `AGENTFERRY_POLL_SECS` (5) and rewrites the
+  file only when what it should hold changes.
+- **Unpair.** From either side, the follower deletes what it wrote (claude: removes `claudeAiOauth`, and the file if nothing
+  else is left; codex and file adapters: the file), the source's standing accounts and its followed state.
+- **Liveness.** Each side pings every `AGENTFERRY_PING_SECS` (15) and drops a peer silent for three pings; a follower
+  reconnects with backoff from 0.5 s to 30 s.
+- **Control socket.** One JSON request per line (`{"cmd":"status"}`, `{"cmd":"pair","ttl_secs":600}`, …), one JSON response
+  per line (`{"ok":true,"data":…}` or `{"ok":false,"error":"…"}`). Requests are never logged (`account_add` carries a token).
+- **State files.** `state.json` holds the last published or applied live credential, so it is 0600 like the others.
+- **Keychain.** Read with `security find-generic-password -s "Claude Code-credentials" -w` on every poll; macOS may ask once
+  to let the `agentferry` binary read the item.
+- **macOS followers** write `~/.claude/.credentials.json`, but Claude Code on macOS reads the Keychain, so a Mac is supported
+  as a claude source, not yet as a claude follower.
+- **Codex.** The follower writes `tokens.refresh_token: ""` (the field is expected) and `last_refresh` = now (so Codex does not
+  try to refresh on its own). **Not verified against a running Codex**: that it re-reads `auth.json` per request and works
+  with an empty refresh token. Until it is, treat codex following as experimental.
+- **Generic file adapter.** `$AGENTFERRY_HOME/adapters.json` (`AGENTFERRY_ADAPTERS`): `{ "adapters": [ { name, path, account,
+  label?, expires_at?, strip: [pointers], standing?: { template, hint? } } ] }`, JSON pointers throughout; the standing
+  template is the whole file, with `{{token}}` and `{{account}}` substituted.
+- **Hook.** `agentferry hook session-start` asks the daemon to wait up to 4 s for a fresh credential when this machine follows a
+  source and its credential is stale; it never takes more than about 5 s, always exits 0, and prints one line (which Claude
+  Code adds to the session's context) only if the credential is still stale.
+- **Keepalive** (`AGENTFERRY_HOST_KEEPALIVE=1`) runs `claude -p "Reply with OK."` at most every ten minutes once the live token
+  is within twice the margin of expiry. Whether that makes Claude Code refresh is not verified.
+- **Not built yet:** `follow --failover` (429-driven account switching), the MCP tool `agentferry_status`, the herdr plugin,
+  a pi adapter. The "still to verify" item above (a setup-token written as the access token, and its narrower scope) is
+  still open: it needs a real token, which the build did not use.

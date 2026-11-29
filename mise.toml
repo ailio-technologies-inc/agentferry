@@ -1,0 +1,37 @@
+# mise (https://mise.jdx.dev): `mise install` sets up the toolchain, `mise run <task>` runs the tasks below (`mise tasks` lists them).
+[tools]
+rust = { version = "1.96", components = "clippy,rustfmt" }
+
+[env]
+_.file = ".env"
+
+[tasks.dev]
+description = "Run the daemon in the foreground with .env"
+run = "cargo run -- daemon"
+
+[tasks.setup]
+description = "Create .env from the example"
+run = "test -f .env || cp .env.example .env"
+
+[tasks.test]
+description = "Unit tests and the in-process two-daemon end-to-end tests"
+run = "cargo test"
+
+[tasks.lint]
+description = "fmt check and clippy, warnings as errors"
+run = ["cargo fmt --check", "cargo clippy --all-targets -- -D warnings"]
+
+[tasks.fmt]
+run = "cargo fmt"
+
+[tasks.check]
+description = "Everything CI runs"
+depends = ["lint", "test"]
+
+[tasks.release]
+description = "Optimized binary in target/release/agentferry"
+run = "cargo build --release"
+
+[tasks.docker]
+description = "Build the container image (a follower or source for file-based harnesses on Linux)"
+run = "docker build -t agentferry ."
