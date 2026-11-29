@@ -29,6 +29,7 @@ fn cmd(root: &Path) -> Command {
         .env("AGENTFERRY_BIND", "127.0.0.1:0")
         .env("AGENTFERRY_LABEL", "cli-test")
         .env("AGENTFERRY_POLL_SECS", "1")
+        .env("AGENTFERRY_CLAUDE_BIN", "/bin/false")
         .env("AGENTFERRY_AUTO_UPDATE", "0");
     c
 }
@@ -180,6 +181,22 @@ fn cli_against_a_running_daemon() {
     assert!(!run(root, &["login", "--cancel"]).status.success());
     assert!(ok(root, &["status"]).contains("keepalive: off"));
 
+    // Refresh on sync is on by default; a token with years left needs no refresh (a no-op, exit 0).
+    let st = ok(root, &["status"]);
+    assert!(st.contains("refresh on sync: on"), "{st}");
+    let r: Value = serde_json::from_str(&ok(root, &["refresh", "--json"])).unwrap();
+    assert_eq!(
+        (r["ok"].as_bool(), r["ran"].as_bool()),
+        (Some(true), Some(false))
+    );
+    assert_eq!(r["source"], "cli-test");
+    assert!(ok(root, &["refresh"]).contains("not needed"));
+    assert!(
+        !run(root, &["refresh", "codex"]).status.success(),
+        "only claude"
+    );
+    assert_eq!(status_refresh(root)["on_sync"], true);
+
     // A source is not following anything: the hook returns at once, silently.
     let t = Instant::now();
     let out = run(root, &["hook", "session-start"]);
@@ -189,6 +206,11 @@ fn cli_against_a_running_daemon() {
     assert!(ok(root, &["account", "remove", "work"]).contains("removed"));
     assert!(!run(root, &["unpair", "nobody"]).status.success());
     assert!(ok(root, &["service", "install", "--print"]).contains("daemon"));
+}
+
+fn status_refresh(root: &Path) -> Value {
+    let v: Value = serde_json::from_str(&ok(root, &["status", "--json"])).unwrap();
+    v["refresh"].clone()
 }
 
 #[test]
@@ -221,6 +243,7 @@ fn plugin_manifests_are_valid() {
     let command = std::fs::read_to_string(root.join("plugin/commands/agentferry.md")).unwrap();
     assert!(command.starts_with("---\n") && command.contains("allowed-tools: Bash(agentferry *)"));
     assert!(command.contains("login"));
+    assert!(command.contains("agentferry refresh"));
 
     // The herdr plugin: its version tracks the crate, and every script a command names exists.
     let herdr = std::fs::read_to_string(root.join("herdr/herdr-plugin.toml")).unwrap();

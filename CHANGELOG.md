@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.4.0 (2026-11-29)
+
+- Refresh on sync (on by default on a claude source; `AGENTFERRY_REFRESH_ON_SYNC=0` turns it off for followers): the
+  source's Claude Code refreshes its token so followers get one with the longest possible remaining life. Claude Code
+  stays the only refresher; agentferry never extracts, uses or sends the refresh token. To force it, agentferry rewrites
+  only `claudeAiOauth.expiresAt` in the source's store (the Keychain item through `security -i`, or the credentials file
+  atomically) to an hour ago, every other byte kept, runs `claude -p "Reply with OK."`, and checks that the token changed
+  and its expiry moved forward; if not, it puts the original expiry back, logs it and shows it in `status`. A daemon
+  stopped mid-refresh undoes it at its next start. The marked token is never published.
+- When: a follower connects and the token is due (less than `AGENTFERRY_REFRESH_MIN_LEFT`, 4h, left, or more than half
+  its life used); `agentferry refresh [--force]` on the source, or on a follower (it asks the source, which honours it
+  only with refresh on sync on); and the keepalive (`AGENTFERRY_HOST_KEEPALIVE=1`), which now refreshes as soon as the
+  token is due instead of running `claude -p` near expiry. One at a time, at most once per `AGENTFERRY_REFRESH_COOLDOWN`
+  (30m) except `--force`, never while the token is not due unless forced. Claude Code may run for
+  `AGENTFERRY_REFRESH_TIMEOUT` (2m).
+- `agentferry status` (and `--json`, `refresh`) shows refresh on sync, whether one runs, and the last attempt: when, what
+  started it, the result and the new expiry. Kept in `state.json`.
+- Protocol: a `refresh` feature, `RefreshRequest` and `RefreshResult`; peers negotiate it, so 0.3 peers are unaffected (a
+  follower says so if its source is older).
+- The Claude Code plugin's `/agentferry refresh [--force]`; the herdr plugin's refresh action runs `agentferry refresh`
+  and then redraws the badges.
+- The Keychain is read through the same store, so an item `security` prints as hex (non-ASCII, line breaks) now reads.
+  `AGENTFERRY_SECURITY_BIN` names the `security` binary.
+
 ## 0.3.0 (2026-11-29)
 
 - Remote sign-in (off by default): `agentferry login [claude|codex]` on a follower runs the harness's own sign-in there

@@ -1,6 +1,6 @@
 [package]
 name = "agentferry"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2024"
 description = "Keep every machine your coding agents run on signed in as your main machine's account, peer to peer over Iroh"
 license = "MIT OR Apache-2.0"

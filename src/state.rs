@@ -100,6 +100,29 @@ pub struct State {
     /// On a follower, the last Selection applied per harness.
     #[serde(default)]
     pub followed: BTreeMap<String, Followed>,
+    /// The last forced refresh (refresh on sync): run here on a source, or asked of the source on a follower.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refresh: Option<RefreshRecord>,
+    /// A forced refresh that marked the store and has not finished: undone at the next start if the daemon stopped.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refresh_pending: Option<crate::refresh::Pending>,
+}
+
+/// The last forced refresh.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct RefreshRecord {
+    /// When it started (Unix ms).
+    pub at: i64,
+    /// What started it: `follower <label> connected`, `requested here`, `requested by <label>`, `keepalive`, `asked <source>`.
+    pub trigger: String,
+    pub ok: bool,
+    pub message: String,
+    /// The live token's expiry after it, and before.
+    pub expires_at: Option<i64>,
+    pub previous_expires_at: Option<i64>,
+    /// Attempts recorded in this state file.
+    #[serde(default)]
+    pub attempts: u64,
 }
 
 /// The state directory.

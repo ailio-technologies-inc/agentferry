@@ -193,7 +193,7 @@ Where this document was silent, the build chose the simplest sound option:
 - **Hook.** `agentferry hook session-start` asks the daemon to wait up to 4 s for a fresh credential when this machine follows a
   source and its credential is stale; it never takes more than about 5 s, always exits 0, and prints one line (which Claude
   Code adds to the session's context) only if the credential is still stale.
-- **Keepalive** (`AGENTFERRY_HOST_KEEPALIVE=1`) runs `claude -p "Reply with OK."` at most every ten minutes once the live token
+- **Keepalive** (`AGENTFERRY_HOST_KEEPALIVE=1`; since 0.4.0 a forced refresh, see "Refresh on sync") runs `claude -p "Reply with OK."` at most every ten minutes once the live token
   is within twice the margin of expiry. Whether that makes Claude Code refresh is not verified.
 - **Not built yet:** `follow --failover` (429-driven account switching), the MCP tool `agentferry_status`,
   a pi adapter. The "still to verify" item above (a setup-token written as the access token, and its narrower scope) is
@@ -278,3 +278,52 @@ Where this document was silent, the build chose the simplest sound option:
   `status --wait`. herdr has no "run a command on a saved machine" API (`--machine` forwards API calls, not commands), so
   `pair-machine` uses the saved SSH target with `ssh -o BatchMode=yes` and falls back to printing the command.
 
+
+## Refresh on sync (0.4.0)
+
+- **Why.** A follower gets whatever access token the source holds; one that is hours old leaves the follower little time
+  before it must fall back to a standing credential. The source's Claude Code should refresh when a follower syncs, so
+  followers get the longest-lived token.
+- **Claude Code stays the only refresher.** agentferry never extracts, uses or sends the refresh token (it checks only
+  that one is present). It makes Claude Code refresh the way it does at expiry: it marks the stored token expired and
+  runs Claude Code.
+- **Mechanism** (`src/refresh.rs`, the store in `src/credstore.rs`). Read the store's raw text (`CredentialStore`: the
+  Keychain item through `security`, or the credentials file); find the byte span of `claudeAiOauth.expiresAt` with a
+  small scanner (a duplicate key refuses) and replace only those bytes with `now - 1h`; check that the result parses to
+  the original with only that value changed. Record `refresh_pending { marker, original expiresAt text, hash of the
+  access token }` in `state.json`, then write the marked text only if the store still holds what was read. Run
+  `claude -p "Reply with OK."` (`AGENTFERRY_CLAUDE_BIN`, stdin/stdout/stderr null, killed after
+  `AGENTFERRY_REFRESH_TIMEOUT`). Re-read: success if the access token changed and `expiresAt` is later than before and in
+  the future; then publish at once. Otherwise, if the store still holds the same token with the marker, write the
+  original `expiresAt` text back into the store as it is now (so a file left untouched is byte-identical, and anything
+  else Claude Code changed stays); if the token changed but its expiry did not move forward, or the token is another one,
+  leave it. At start, a `refresh_pending` left by a stopped daemon is undone the same way.
+- **The Keychain write.** One line on the stdin of `security -i` (never argv, where other processes of the user could
+  read it): `add-generic-password -U -a <acct> -s "Claude Code-credentials" -l <label> -X <hex of the JSON>`. The account
+  and label are read from the item first (`security find-generic-password -s <service>`, attributes only); `-U` updates
+  the item in place and keeps its other attributes and access list, but resets the label unless given. `security -i`
+  reads lines of at most 4096 bytes, so an item whose hex does not fit is passed quoted with `-w "<json>"` (backslash
+  escapes; no line breaks allowed); if that does not fit either the refresh is refused before anything is changed.
+  `security`'s output is discarded (it echoes a failed line, data included). The write is read back and compared.
+  Checked against the real `security` on a throwaway keychain file (an ignored test, `keychain_round_trip`).
+- **Never published marked.** While a refresh runs, the source does not publish that harness, and a poll that overlapped
+  its start (an epoch counter) discards what it read.
+- **Triggers.** A follower connects (`follower <label> connected`) and the token is due; `agentferry refresh [--force]`
+  here (`requested here`, always allowed) or on a follower (`RefreshRequest` → `requested by <label>`, honoured only with
+  `AGENTFERRY_REFRESH_ON_SYNC` on, default on); the keepalive (`AGENTFERRY_HOST_KEEPALIVE=1` and refresh on sync on),
+  checked at every poll. With refresh on sync off, the keepalive keeps its 0.3 behavior.
+- **Guard rails** (`decide()`). One at a time, forced or not. Unless `--force`: due only with less than
+  `AGENTFERRY_REFRESH_MIN_LEFT` (4h) left or more than half the token's life used, and not within
+  `AGENTFERRY_REFRESH_COOLDOWN` (30m) of the last attempt. The issue time is known when agentferry's own refresh produced
+  the token, or when it saw the token replace another; otherwise only the minimum applies (for Claude's 8-hour tokens the
+  two coincide). Attempts that change nothing (not due, cooldown, busy) are answered, not recorded.
+- **Protocol.** Feature `refresh` (both sides list it); `RefreshRequest { request_id, harness, force }` follower →
+  source; `RefreshResult { request_id, report }` back, where `report` is `{ ok, ran, message, expires_at,
+  previous_expires_at, source }`. The fresh token follows as the usual `Selection`; `agentferry refresh` on a follower
+  waits (up to 10 s) until it is written there.
+- **Status.** `refresh { on_sync, running, min_left_secs, cooldown_secs, last { at, trigger, ok, message, expires_at,
+  previous_expires_at, attempts } }`, `last` persisted in `state.json`.
+- **Open.** That `claude -p` with a past `expiresAt` makes Claude Code refresh is how its expiry handling works but was
+  not observed against the real Claude Code in the build; the result check and restore make a miss harmless. Running
+  Claude Code sessions on the source may notice the marked expiry during the run and refresh themselves; that is the same
+  situation as a natural expiry, which Claude Code handles among its own processes.

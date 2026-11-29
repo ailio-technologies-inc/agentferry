@@ -8,6 +8,7 @@ pub mod file;
 
 use crate::{
     config::Config,
+    credstore::CredentialStore,
     proto::{Live, StandingAccount},
 };
 use anyhow::{Result, bail};
@@ -62,6 +63,11 @@ pub trait Adapter: Send + Sync {
 
     /// Removes what a follower wrote (on unpair).
     fn clear(&self) -> Result<()>;
+
+    /// On a source: the store a forced refresh (`refresh.rs`) edits, for a harness that has one (claude).
+    fn credential_store(&self) -> Option<Arc<dyn CredentialStore>> {
+        None
+    }
 }
 
 /// Every adapter this machine knows: the built-in `claude` and `codex`, and the file adapters from config.

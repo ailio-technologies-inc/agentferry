@@ -6,11 +6,12 @@ use crate::{
     config::Config,
     net,
     proto::{
-        ALPN, FEATURE_REMOTE_AUTH, Live, Msg, PROTO, Secret, Selection, StandingAccount, is_newer,
-        next_generation, read_msg, write_msg,
+        ALPN, FEATURE_REFRESH, FEATURE_REMOTE_AUTH, Live, Msg, PROTO, Secret, Selection,
+        StandingAccount, is_newer, next_generation, read_msg, write_msg,
     },
+    refresh::{self, Decision, RefreshReport},
     remote_auth::{self, LoginStatus, PtyEvent, PtyLogin},
-    state::{AccountSet, AppliedKind, Followed, FollowerPeer, HostPeer, Store},
+    state::{AccountSet, AppliedKind, Followed, FollowerPeer, HostPeer, RefreshRecord, Store},
     ticket::{PendingPairings, Ticket},
     util::now_ms,
 };
@@ -19,13 +20,16 @@ use iroh::{Endpoint, EndpointId, endpoint::Connection};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, HashMap},
-    sync::{Arc, Mutex, MutexGuard},
+    sync::{
+        Arc, Mutex, MutexGuard,
+        atomic::{AtomicU64, Ordering},
+    },
     time::{Duration, Instant},
 };
 use tokio::{
     io::AsyncWriteExt,
     net::{TcpListener, TcpStream},
-    sync::{Notify, mpsc, watch},
+    sync::{Notify, mpsc, oneshot, watch},
 };
 use tracing::{debug, info, warn};
 
@@ -137,6 +141,21 @@ pub fn keepalive_due(
     expires_at - now <= 2 * margin_ms && last_run_at.is_none_or(|t| now - t >= cooldown_ms)
 }
 
+/// Refresh on sync (`refresh.rs`): the settings and the last forced refresh.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct RefreshStatus {
+    /// `AGENTFERRY_REFRESH_ON_SYNC`: refresh when a follower connects, and when a follower asks.
+    pub on_sync: bool,
+    /// A forced refresh is running now.
+    pub running: bool,
+    /// `AGENTFERRY_REFRESH_MIN_LEFT`, `AGENTFERRY_REFRESH_COOLDOWN`.
+    pub min_left_secs: u64,
+    pub cooldown_secs: u64,
+    /// The last attempt (on a follower: the last one it asked its source for).
+    #[serde(default)]
+    pub last: Option<RefreshRecord>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Status {
     pub node_id: String,
@@ -161,6 +180,9 @@ pub struct Status {
     /// The keepalive, on a source for claude.
     #[serde(default)]
     pub keepalive: Option<KeepaliveStatus>,
+    /// Refresh on sync, on a source for claude (or a follower that asked for one).
+    #[serde(default)]
+    pub refresh: Option<RefreshStatus>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -218,6 +240,34 @@ struct Inner {
     hosted: Mutex<Option<HostedLogin>>,
     /// Bumped whenever something `status` shows changes (for `status --wait`).
     revision: watch::Sender<u64>,
+    /// Forced refreshes: whether one runs, and when the current token was first seen replacing another.
+    refresh_rt: Mutex<RefreshRuntime>,
+    /// Bumped when a forced refresh starts and ends: a source poll that saw it change discards what it read (the store
+    /// may have been marked expired meanwhile).
+    refresh_epoch: AtomicU64,
+    /// On a follower: `agentferry refresh` requests waiting for the source's answer.
+    refresh_waiters: Mutex<HashMap<String, oneshot::Sender<RefreshReport>>>,
+}
+
+#[derive(Default)]
+struct RefreshRuntime {
+    /// The harness a forced refresh is running for.
+    running: Option<String>,
+    /// The hash of the access token the source last read.
+    last_token: Option<u64>,
+    /// When the current token was first seen replacing another one (so roughly when it was issued).
+    observed: Option<(u64, i64)>,
+}
+
+/// Clears the running flag when a forced refresh ends, however it ends.
+struct RunningGuard(Arc<Inner>);
+
+impl Drop for RunningGuard {
+    fn drop(&mut self) {
+        lock(&self.0.refresh_rt).running = None;
+        self.0.refresh_epoch.fetch_add(1, Ordering::SeqCst);
+        self.0.bump();
+    }
 }
 
 struct FollowerLogin {
@@ -284,9 +334,13 @@ impl Daemon {
             login: Mutex::new(None),
             hosted: Mutex::new(None),
             revision: watch::Sender::new(0),
+            refresh_rt: Mutex::new(RefreshRuntime::default()),
+            refresh_epoch: AtomicU64::new(0),
+            refresh_waiters: Mutex::new(HashMap::new()),
             cfg,
         });
         info!(node_id = %inner.ep.id(), label = %inner.cfg.label, "agentferry daemon started");
+        recover_refresh(&inner).await;
         tokio::spawn(accept_loop(inner.clone()));
         tokio::spawn(source_loop(inner.clone()));
         tokio::spawn(follow_loop(inner.clone()));
@@ -679,6 +733,14 @@ impl Daemon {
                 .collect(),
             keepalive: (inner.cfg.keepalive || sh.state.sources.iter().any(|s| s == "claude"))
                 .then(|| lock(&inner.keepalive).clone()),
+            refresh: (sh.state.sources.iter().any(|s| s == "claude") || sh.state.refresh.is_some())
+                .then(|| RefreshStatus {
+                    on_sync: inner.cfg.refresh.on_sync,
+                    running: lock(&inner.refresh_rt).running.is_some(),
+                    min_left_secs: inner.cfg.refresh.min_left.as_secs(),
+                    cooldown_secs: inner.cfg.refresh.cooldown.as_secs(),
+                    last: sh.state.refresh.clone(),
+                }),
             harnesses,
             update: crate::update::status(),
             remote_auth: inner.cfg.remote_auth.enabled,
@@ -921,6 +983,94 @@ impl Daemon {
         }
     }
 
+    /// Makes `harness`'s token refresh now: here if this machine is its source, else on the source this machine follows
+    /// (which honours it only with `AGENTFERRY_REFRESH_ON_SYNC` on). Unless `force`, only when it is due and not within
+    /// the cooldown. On a follower, waits for the fresh credential to be written here too (a few seconds at most).
+    pub async fn refresh(&self, harness: &str, force: bool) -> Result<RefreshReport> {
+        let inner = &self.inner;
+        inner.adapter(harness)?;
+        let (is_source, host) = {
+            let sh = lock(&inner.shared);
+            (
+                sh.state.sources.iter().any(|s| s == harness),
+                sh.peers.host.as_ref().map(|h| h.label.clone()),
+            )
+        };
+        if is_source {
+            return Ok(run_refresh(inner, harness, force, "requested here".into()).await);
+        }
+        let Some(source) = host else {
+            bail!(
+                "this machine is neither the source for {harness} nor follows one (`agentferry pair` / `agentferry follow`)"
+            );
+        };
+        if lock(&inner.host_tx).is_none() {
+            bail!("the source ({source}) is not connected");
+        }
+        if !lock(&inner.host_features)
+            .iter()
+            .any(|f| f == FEATURE_REFRESH)
+        {
+            bail!(
+                "the source ({source}) runs an agentferry without refresh on sync (0.4.0 or newer has it)"
+            );
+        }
+        let id = format!("{:016x}", rand::random::<u64>());
+        let (tx, rx) = oneshot::channel();
+        lock(&inner.refresh_waiters).insert(id.clone(), tx);
+        let started = now_ms();
+        let sent = send_to_host(
+            inner,
+            Msg::RefreshRequest {
+                request_id: id.clone(),
+                harness: harness.into(),
+                force,
+            },
+        );
+        if !sent {
+            lock(&inner.refresh_waiters).remove(&id);
+            bail!("the source ({source}) is not connected");
+        }
+        info!(harness, %source, force, "asked the source to refresh");
+        let wait = inner.cfg.refresh.timeout + Duration::from_secs(30);
+        let report = match tokio::time::timeout(wait, rx).await {
+            Ok(Ok(r)) => r,
+            Ok(Err(_)) => bail!("lost the connection to the source ({source}) before it answered"),
+            Err(_) => {
+                lock(&inner.refresh_waiters).remove(&id);
+                bail!(
+                    "the source ({source}) did not answer within {}",
+                    human_secs(wait.as_secs())
+                );
+            }
+        };
+        if report.ran {
+            record_refresh(inner, started, &format!("asked {source}"), &report);
+        }
+        if report.ok
+            && report.ran
+            && let Some(exp) = report.expires_at
+        {
+            // The fresh Selection follows the answer; wait (briefly) until it is written here.
+            let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+            loop {
+                let notified = inner.applied.notified();
+                let have = lock(&inner.shared)
+                    .state
+                    .followed
+                    .get(harness)
+                    .and_then(|f| f.selection.live.as_ref())
+                    .and_then(|l| l.expires_at)
+                    .is_some_and(|e| e >= exp);
+                if have || tokio::time::Instant::now() >= deadline {
+                    break;
+                }
+                let _ = tokio::time::timeout(Duration::from_millis(250), notified).await;
+            }
+        }
+        Ok(report)
+    }
+
     /// Re-reads the sources and re-applies the followed harnesses now, rather than at the next poll.
     pub async fn poll_now(&self) {
         poll_sources(&self.inner).await;
@@ -995,32 +1145,412 @@ async fn source_loop(inner: Arc<Inner>) {
 async fn poll_sources(inner: &Arc<Inner>) {
     let sources = lock(&inner.shared).state.sources.clone();
     for h in sources {
-        let Ok(adapter) = inner.adapter(&h) else {
+        let Some((account, live)) = read_source(inner, &h).await else {
             continue;
         };
-        let read = tokio::task::spawn_blocking(move || -> Result<Option<(Account, Live)>> {
-            let Some(s) = adapter.read()? else {
-                return Ok(None);
-            };
-            Ok(Some((adapter.account(&s)?, adapter.live(&s)?)))
-        })
-        .await;
-        let key = format!("source {h}");
-        match read {
-            Ok(Ok(Some((account, live)))) => {
-                inner.clear_error(&key);
-                maybekeep_openalive(inner, &h, &live);
-                if let Err(e) = publish(inner, &h, account, live) {
-                    inner.note_error(&key, &e);
+        if h == "claude" {
+            observe_token(inner, &live);
+            if inner.cfg.keepalive {
+                if inner.cfg.refresh.on_sync && has_store(inner, &h) {
+                    // Proactive: a forced refresh once the token is due (half its life, or less than the minimum left).
+                    auto_refresh(inner, &h, "keepalive");
+                } else {
+                    maybekeep_openalive(inner, &h, &live);
                 }
             }
-            Ok(Ok(None)) => inner.note_error(
+        }
+        if let Err(e) = publish(inner, &h, account, live) {
+            inner.note_error(&format!("source {h}"), &e);
+        }
+    }
+}
+
+/// Reads a source harness's account and live credential. `None` (and nothing to publish) while a forced refresh of it
+/// runs, or if one started while reading: the store may hold the token marked expired.
+async fn read_source(inner: &Arc<Inner>, h: &str) -> Option<(Account, Live)> {
+    let epoch = inner.refresh_epoch.load(Ordering::SeqCst);
+    if lock(&inner.refresh_rt).running.as_deref() == Some(h) {
+        return None;
+    }
+    let adapter = inner.adapter(h).ok()?;
+    let read = tokio::task::spawn_blocking(move || -> Result<Option<(Account, Live)>> {
+        let Some(s) = adapter.read()? else {
+            return Ok(None);
+        };
+        Ok(Some((adapter.account(&s)?, adapter.live(&s)?)))
+    })
+    .await;
+    if inner.refresh_epoch.load(Ordering::SeqCst) != epoch {
+        return None;
+    }
+    let key = format!("source {h}");
+    match read {
+        Ok(Ok(Some(v))) => {
+            inner.clear_error(&key);
+            Some(v)
+        }
+        Ok(Ok(None)) => {
+            inner.note_error(
                 &key,
                 &anyhow::anyhow!("{h} is not signed in on this machine"),
-            ),
-            Ok(Err(e)) => inner.note_error(&key, &e),
-            Err(e) => inner.note_error(&key, &e.into()),
+            );
+            None
         }
+        Ok(Err(e)) => {
+            inner.note_error(&key, &e);
+            None
+        }
+        Err(e) => {
+            inner.note_error(&key, &e.into());
+            None
+        }
+    }
+}
+
+fn token_hash(live: &Live) -> Option<u64> {
+    live.credential
+        .get(refresh::TOKEN_KEY)
+        .and_then(serde_json::Value::as_str)
+        .map(refresh::fnv)
+}
+
+/// Notes when the source's access token is replaced, as an estimate of when the new one was issued.
+fn observe_token(inner: &Inner, live: &Live) {
+    let Some(hash) = token_hash(live) else { return };
+    let mut rt = lock(&inner.refresh_rt);
+    if rt.last_token.is_some_and(|h| h != hash) {
+        rt.observed = Some((hash, now_ms()));
+    }
+    rt.last_token = Some(hash);
+}
+
+fn has_store(inner: &Inner, harness: &str) -> bool {
+    inner
+        .adapters
+        .get(harness)
+        .is_some_and(|a| a.credential_store().is_some())
+}
+
+/// Whether a forced refresh of `harness` should run now, and the published token's expiry.
+fn refresh_decision(inner: &Inner, harness: &str, force: bool) -> (Decision, Option<i64>) {
+    let now = now_ms();
+    let (live, last) = {
+        let sh = lock(&inner.shared);
+        (
+            sh.state.published.get(harness).and_then(|p| p.live.clone()),
+            sh.state.refresh.clone(),
+        )
+    };
+    let expires_at = live.as_ref().and_then(|l| l.expires_at);
+    let hash = live.as_ref().and_then(token_hash);
+    let rt = lock(&inner.refresh_rt);
+    // When the current token was issued, if known: our own refresh produced it, or it was seen replacing another.
+    let issued_at = last
+        .as_ref()
+        .filter(|r| r.ok && r.expires_at.is_some() && r.expires_at == expires_at)
+        .map(|r| r.at)
+        .or_else(|| {
+            rt.observed
+                .filter(|(h, _)| Some(*h) == hash)
+                .map(|(_, t)| t)
+        });
+    let d = refresh::decide(
+        force,
+        rt.running.is_some(),
+        now,
+        expires_at,
+        issued_at,
+        inner.cfg.refresh.min_left.as_millis() as i64,
+        last.as_ref().map(|r| r.at),
+        inner.cfg.refresh.cooldown.as_millis() as i64,
+    );
+    (d, expires_at)
+}
+
+/// Starts a forced refresh in the background if one is due (a follower connected, the keepalive); otherwise nothing.
+fn auto_refresh(inner: &Arc<Inner>, harness: &str, trigger: &str) {
+    if !has_store(inner, harness)
+        || !lock(&inner.shared)
+            .state
+            .sources
+            .iter()
+            .any(|s| s == harness)
+    {
+        return;
+    }
+    if refresh_decision(inner, harness, false).0 != Decision::Run {
+        return;
+    }
+    let inner = inner.clone();
+    let harness = harness.to_string();
+    let trigger = trigger.to_string();
+    tokio::spawn(async move {
+        run_refresh(&inner, &harness, false, trigger).await;
+    });
+}
+
+/// A forced refresh on this machine (the source), with its guard rails; see `refresh.rs`. Records attempts in the state
+/// and publishes a fresh token at once.
+async fn run_refresh(
+    inner: &Arc<Inner>,
+    harness: &str,
+    force: bool,
+    trigger: String,
+) -> RefreshReport {
+    let mut r = refresh_here(inner, harness, force, &trigger).await;
+    r.source.get_or_insert_with(|| inner.cfg.label.clone());
+    r
+}
+
+async fn refresh_here(
+    inner: &Arc<Inner>,
+    harness: &str,
+    force: bool,
+    trigger: &str,
+) -> RefreshReport {
+    let Some(store) = inner
+        .adapters
+        .get(harness)
+        .and_then(|a| a.credential_store())
+    else {
+        return RefreshReport::not_run(
+            false,
+            format!("agentferry cannot refresh {harness}: only claude has refresh on sync"),
+            None,
+        );
+    };
+    if !lock(&inner.shared)
+        .state
+        .sources
+        .iter()
+        .any(|s| s == harness)
+    {
+        return RefreshReport::not_run(
+            false,
+            format!("this machine is not the source for {harness}"),
+            None,
+        );
+    }
+    // Decide and take the lock in one step, so two triggers cannot both run.
+    let (decision, expires_at) = {
+        let (d, e) = refresh_decision(inner, harness, force);
+        let mut rt = lock(&inner.refresh_rt);
+        let d = if d == Decision::Run && rt.running.is_some() {
+            Decision::Busy
+        } else {
+            d
+        };
+        if d == Decision::Run {
+            rt.running = Some(harness.to_string());
+        }
+        (d, e)
+    };
+    let now = now_ms();
+    let cfg = &inner.cfg.refresh;
+    match decision {
+        Decision::Run => {}
+        Decision::Busy => {
+            return RefreshReport::not_run(
+                false,
+                "a refresh is already running; try again when it ends",
+                expires_at,
+            );
+        }
+        Decision::NotDue { left_ms } => {
+            return RefreshReport::not_run(
+                true,
+                format!(
+                    "not needed: the token has {} left (a refresh is due with less than {} left or half its life used); --force refreshes now",
+                    crate::util::human_left(now + left_ms, now),
+                    human_secs(cfg.min_left.as_secs())
+                ),
+                expires_at,
+            );
+        }
+        Decision::Cooldown { wait_ms } => {
+            return RefreshReport::not_run(
+                false,
+                format!(
+                    "the last refresh was less than {} ago; the next can run in {} (or pass --force)",
+                    human_secs(cfg.cooldown.as_secs()),
+                    crate::util::human_left(now + wait_ms, now)
+                ),
+                expires_at,
+            );
+        }
+        Decision::NoExpiry => {
+            return RefreshReport::not_run(
+                true,
+                "the token has no known expiry: nothing to refresh",
+                expires_at,
+            );
+        }
+    }
+    let guard = RunningGuard(inner.clone());
+    inner.refresh_epoch.fetch_add(1, Ordering::SeqCst);
+    inner.bump();
+    if trigger == "keepalive" {
+        let mut k = lock(&inner.keepalive);
+        k.last_run_at = Some(now);
+        k.last_result = Some("running".into());
+        k.runs += 1;
+    }
+    info!(harness, %trigger, store = %store.describe(), "forcing a refresh: marking the stored token expired and running Claude Code");
+    let report = forced_refresh(inner, harness, store, now).await;
+    drop(guard);
+    record_refresh(inner, now, trigger, &report);
+    if trigger == "keepalive" {
+        lock(&inner.keepalive).last_result = Some(if report.ok {
+            "ok".into()
+        } else {
+            report.message.clone()
+        });
+    }
+    let left = report
+        .expires_at
+        .map(|e| crate::util::human_left(e, now_ms()))
+        .unwrap_or_else(|| "?".into());
+    if report.ok {
+        info!(harness, %trigger, expires_in = %left, "forced refresh done: {}", report.message);
+        // Publish now rather than at the next poll.
+        if let Some((account, live)) = read_source(inner, harness).await {
+            observe_token(inner, &live);
+            if let Err(e) = publish(inner, harness, account, live) {
+                inner.note_error(&format!("source {harness}"), &e);
+            }
+        }
+    } else {
+        warn!(harness, %trigger, expires_in = %left, "forced refresh failed: {}", report.message);
+    }
+    report
+}
+
+/// Prepare, record, mark, run Claude Code, check (and restore). The running flag is held by the caller.
+async fn forced_refresh(
+    inner: &Arc<Inner>,
+    harness: &str,
+    store: Arc<dyn crate::credstore::CredentialStore>,
+    now: i64,
+) -> RefreshReport {
+    let failed = |message: String| RefreshReport {
+        ok: false,
+        ran: true,
+        message,
+        expires_at: None,
+        previous_expires_at: None,
+        source: None,
+    };
+    let (s, h) = (store.clone(), harness.to_string());
+    let prepared = match tokio::task::spawn_blocking(move || refresh::prepare(&*s, &h, now)).await {
+        Ok(Ok(p)) => Arc::new(p),
+        Ok(Err(e)) => return failed(format!("{e:#}; nothing was changed")),
+        Err(e) => return failed(format!("{e}")),
+    };
+    {
+        let mut sh = lock(&inner.shared);
+        sh.state.refresh_pending = Some(prepared.pending.clone());
+        if let Err(e) = inner.store.save_state(&sh.state) {
+            return failed(format!(
+                "saving the state before marking: {e:#}; nothing was changed"
+            ));
+        }
+    }
+    let (s, p) = (store.clone(), prepared.clone());
+    let marked = tokio::task::spawn_blocking(move || refresh::mark(&*s, &p)).await;
+    let report = match marked {
+        Ok(Ok(())) => {
+            let run = run_claude(&inner.cfg.claude.bin, inner.cfg.refresh.timeout).await;
+            let (s, p) = (store.clone(), prepared.clone());
+            tokio::task::spawn_blocking(move || refresh::finish(&*s, &p, &run, now_ms()))
+                .await
+                .unwrap_or_else(|e| failed(format!("{e}")))
+        }
+        Ok(Err(e)) => {
+            // The write may have half happened (a Keychain write that did not read back): put the expiry back if so.
+            let (s, p) = (store.clone(), prepared.pending.clone());
+            let _ = tokio::task::spawn_blocking(move || refresh::recover(&*s, &p)).await;
+            failed(format!("marking the token expired failed: {e:#}"))
+        }
+        Err(e) => failed(format!("{e}")),
+    };
+    let mut sh = lock(&inner.shared);
+    sh.state.refresh_pending = None;
+    if let Err(e) = inner.store.save_state(&sh.state) {
+        warn!(error = %e, "saving state");
+    }
+    report
+}
+
+/// Runs the local Claude Code minimally (`claude -p "Reply with OK."`), output discarded; says how it ended.
+async fn run_claude(bin: &str, timeout: Duration) -> String {
+    let run = tokio::process::Command::new(bin)
+        .args(["-p", "Reply with OK."])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .kill_on_drop(true)
+        .status();
+    match tokio::time::timeout(timeout, run).await {
+        Ok(Ok(s)) => match s.code() {
+            Some(c) => format!("`claude -p` exit {c}"),
+            None => "`claude -p` was killed".into(),
+        },
+        Ok(Err(e)) => format!("could not run {bin}: {e}"),
+        Err(_) => format!(
+            "`claude -p` timed out after {}",
+            human_secs(timeout.as_secs())
+        ),
+    }
+}
+
+fn record_refresh(inner: &Inner, at: i64, trigger: &str, r: &RefreshReport) {
+    let mut sh = lock(&inner.shared);
+    let attempts = sh.state.refresh.as_ref().map_or(0, |r| r.attempts) + 1;
+    sh.state.refresh = Some(RefreshRecord {
+        at,
+        trigger: trigger.into(),
+        ok: r.ok,
+        message: r.message.clone(),
+        expires_at: r.expires_at,
+        previous_expires_at: r.previous_expires_at,
+        attempts,
+    });
+    if let Err(e) = inner.store.save_state(&sh.state) {
+        warn!(error = %e, "saving state");
+    }
+    drop(sh);
+    inner.bump();
+}
+
+/// At start: a forced refresh the daemon did not finish (it stopped while Claude Code ran) is undone if the store still
+/// holds the token it marked.
+async fn recover_refresh(inner: &Arc<Inner>) {
+    let Some(p) = lock(&inner.shared).state.refresh_pending.clone() else {
+        return;
+    };
+    if let Some(store) = inner
+        .adapters
+        .get(&p.harness)
+        .and_then(|a| a.credential_store())
+    {
+        let p2 = p.clone();
+        match tokio::task::spawn_blocking(move || refresh::recover(&*store, &p2)).await {
+            Ok(Ok(true)) => {
+                warn!(harness = %p.harness, "an unfinished forced refresh was undone: the original expiry is back")
+            }
+            Ok(Ok(false)) => {
+                info!(harness = %p.harness, "an unfinished forced refresh left nothing to undo")
+            }
+            Ok(Err(e)) => {
+                warn!(harness = %p.harness, error = %format!("{e:#}"), "undoing an unfinished forced refresh failed")
+            }
+            Err(e) => warn!(error = %e, "undoing an unfinished forced refresh failed"),
+        }
+    }
+    let mut sh = lock(&inner.shared);
+    sh.state.refresh_pending = None;
+    if let Err(e) = inner.store.save_state(&sh.state) {
+        warn!(error = %e, "saving state");
     }
 }
 
@@ -1236,6 +1766,10 @@ async fn serve_follower(inner: &Arc<Inner>, conn: Connection, remote: EndpointId
     let stable = conn.stable_id();
     lock(&inner.followers).insert(remote, (stable, tx));
     inner.bump();
+    if inner.cfg.refresh.on_sync {
+        // Refresh on sync: if the token is due, the follower gets a fresh one shortly after the current one.
+        auto_refresh(inner, "claude", &format!("follower {label} connected"));
+    }
     let mut frames = spawn_reader(recv);
     let mut published = inner.published.subscribe();
     let mut ping = tokio::time::interval(inner.cfg.ping);
@@ -1246,7 +1780,7 @@ async fn serve_follower(inner: &Arc<Inner>, conn: Connection, remote: EndpointId
             write_msg(
                 &mut send,
                 &Msg::Features {
-                    features: vec![FEATURE_REMOTE_AUTH.into()],
+                    features: vec![FEATURE_REMOTE_AUTH.into(), FEATURE_REFRESH.into()],
                 },
             )
             .await?;
@@ -1274,6 +1808,9 @@ async fn serve_follower(inner: &Arc<Inner>, conn: Connection, remote: EndpointId
                         }
                         Msg::AuthDone { login_id, ok, message } => {
                             host_login_finish(inner, &login_id, if ok { "done" } else { "failed" }, &message);
+                        }
+                        Msg::RefreshRequest { request_id, harness, force } => {
+                            host_refresh_request(inner, remote, &label, request_id, harness, force);
                         }
                         _ => {}
                     }
@@ -1322,6 +1859,41 @@ async fn serve_follower(inner: &Arc<Inner>, conn: Connection, remote: EndpointId
         }
     }
     conn.close(0u32.into(), b"bye");
+}
+
+/// A follower asks for a refresh: run it in the background (it takes as long as Claude Code does) and answer on the
+/// follower's session.
+fn host_refresh_request(
+    inner: &Arc<Inner>,
+    remote: EndpointId,
+    label: &str,
+    request_id: String,
+    harness: String,
+    force: bool,
+) {
+    let inner = inner.clone();
+    let label = label.to_string();
+    tokio::spawn(async move {
+        let report = if inner.cfg.refresh.on_sync {
+            run_refresh(&inner, &harness, force, format!("requested by {label}")).await
+        } else {
+            info!(follower = %label, "refused a refresh request: refresh on sync is off");
+            RefreshReport {
+                source: Some(inner.cfg.label.clone()),
+                ..RefreshReport::not_run(
+                    false,
+                    format!(
+                        "refresh on sync is off on {} (AGENTFERRY_REFRESH_ON_SYNC=0 there)",
+                        inner.cfg.label
+                    ),
+                    None,
+                )
+            }
+        };
+        if let Some((_, tx)) = lock(&inner.followers).get(&remote) {
+            let _ = tx.send(Msg::RefreshResult { request_id, report });
+        }
+    });
 }
 
 /// Sends a follower whatever it has not seen: newer standing-account sets first, then newer Selections.
@@ -1394,6 +1966,7 @@ async fn follow_loop(inner: Arc<Inner>) {
         }
         *lock(&inner.host_tx) = None;
         lock(&inner.host_features).clear();
+        lock(&inner.refresh_waiters).clear();
         let active = lock(&inner.login)
             .as_ref()
             .filter(|l| !l.status.is_over())
@@ -1446,7 +2019,7 @@ async fn run_session(inner: &Arc<Inner>, host: &HostPeer) -> Result<SessionEnd> 
             label: inner.cfg.label.clone(),
             last_generation,
             accounts_version,
-            features: vec![FEATURE_REMOTE_AUTH.into()],
+            features: vec![FEATURE_REMOTE_AUTH.into(), FEATURE_REFRESH.into()],
         },
     )
     .await?;
@@ -1491,6 +2064,11 @@ async fn run_session(inner: &Arc<Inner>, host: &HostPeer) -> Result<SessionEnd> 
                             }
                         }
                         Msg::AuthCode { login_id, code } => on_auth_code(inner, &login_id, code),
+                        Msg::RefreshResult { request_id, report } => {
+                            if let Some(tx) = lock(&inner.refresh_waiters).remove(&request_id) {
+                                let _ = tx.send(report);
+                            }
+                        }
                         _ => {}
                     }
                 }

@@ -109,11 +109,12 @@ also run `loginctl enable-linger $USER` so the user service runs without a sessi
 | `agentferry host [<harness>…]` / `--none` | Be the source for these harnesses (default `claude`); `pair` does `host claude` if this machine is the source for nothing |
 | `agentferry pair [--ttl <secs>]` | Print a one-time ticket |
 | `agentferry follow <ticket>` | Pair with that source and follow it; `follow` alone shows what this machine follows (or runs the daemon if none is running) |
-| `agentferry status [--json] [--badge <harness>] [--wait <secs>]` | Roles, peers and whether they are connected, each harness's account, live or standing, expiry; the update state, the keepalive, sign-ins. `--badge` prints one line for a status bar (see the herdr plugin); `--wait` first waits for a change |
+| `agentferry status [--json] [--badge <harness>] [--wait <secs>]` | Roles, peers and whether they are connected, each harness's account, live or standing, expiry; the update state, refresh on sync, the keepalive, sign-ins. `--badge` prints one line for a status bar (see the herdr plugin); `--wait` first waits for a change |
 | `agentferry login [claude\|codex] [--no-wait] [--force]` | On a follower: sign the harness in on this machine with the browser on the source (see [Remote sign-in](#remote-sign-in)) |
 | `agentferry login --url <url>` / `login --cancel` | Open a sign-in link printed here in the source's browser; stop the sign-in running or served here |
 | `agentferry login-code [<code>\|-]` | On the source: send the code a follower's sign-in page showed to that follower |
 | `agentferry remote-auth allow\|deny <follower>` | On the source: let one follower have its sign-in pages opened here |
+| `agentferry refresh [claude] [--force] [--json]` | Make Claude Code on the source refresh its token now (on a follower: ask the source); see [Refresh on sync](#refresh-on-sync) |
 | `agentferry unpair <peer>` | On the source: a follower (label, id or id prefix); on a follower: the source (`host`). The follower deletes its credentials |
 | `agentferry account add [--harness claude] [--token -] [--label <l>] [--account <id>]` | Register a standing credential on the source: runs `claude setup-token` in a pty and captures the token, or reads one from stdin |
 | `agentferry account list [--json]` / `account remove <id or label>` | The standing credentials (never shown); removing one deletes it on followers |
@@ -176,6 +177,29 @@ Any harness whose auth is one JSON file can be followed with no code, from `$AGE
 
 `strip` lists the JSON pointers that must not leave the source (the refresh token and anything like it). Define the adapter
 on both machines, then `agentferry host claude pi` on the source.
+
+## Refresh on sync
+
+On by default on a claude source. When a follower syncs, the source's Claude Code refreshes its token, so followers get
+an access token with the longest possible remaining life. Claude Code stays the only refresher: agentferry never reads
+out, uses or sends the refresh token.
+
+- **When:** a follower connects and the token is due: less than `AGENTFERRY_REFRESH_MIN_LEFT` (4h) left, or more than
+  half its life used. Also `agentferry refresh [--force]`: on the source it refreshes there; on a follower it asks the
+  source and waits for the fresh token. With `AGENTFERRY_HOST_KEEPALIVE=1` the source also refreshes on its own as soon as
+  the token is due.
+- **How:** agentferry rewrites only `claudeAiOauth.expiresAt` in the source's credentials (the Keychain item
+  `Claude Code-credentials` through `security`, or `~/.claude/.credentials.json`) to an hour ago, keeping every other
+  byte, and runs `claude -p "Reply with OK."`. Claude Code sees an expired token and refreshes it, as it would at expiry.
+  agentferry then checks that the token changed and its expiry moved forward, and publishes it. If Claude Code did not
+  refresh, the original expiry is put back, and the failure is logged and shown in `status`. The marked token is never
+  sent to followers.
+- **Guard rails:** one refresh at a time; at most one attempt per `AGENTFERRY_REFRESH_COOLDOWN` (30m); never while the
+  token is not due. `--force` skips the last two, never the first.
+- `agentferry status` shows the setting and the last refresh (when, what started it, the result, the new expiry);
+  `status --json` has it under `refresh`. `AGENTFERRY_REFRESH_ON_SYNC=0` on the source stops refreshing for followers
+  (connects and their requests); `agentferry refresh` on the source still works. `AGENTFERRY_REFRESH_TIMEOUT` (2m) is how
+  long Claude Code may run. Followers asking for a refresh need a 0.4.0 source.
 
 ## Remote sign-in
 
@@ -300,7 +324,8 @@ Everything is an environment variable (a `.env` in the working directory is read
 | `AGENTFERRY_RELAY` | `n0` | `n0` (public relays), `disabled`, or a self-hosted iroh-relay URL |
 | `AGENTFERRY_BIND` | all interfaces | bind one address, e.g. a tailnet `100.x.y.z:0` |
 | `AGENTFERRY_REMOTE_AUTH` | `0` | source: open sign-in pages for every paired follower |
-| `AGENTFERRY_HOST_KEEPALIVE` | `0` | source: run a minimal `claude -p` before the live token expires so Claude Code refreshes it (that it does is unverified) |
+| `AGENTFERRY_REFRESH_ON_SYNC` | `1` | source: Claude Code refreshes when a follower connects and the token is due, or a follower asks (see [Refresh on sync](#refresh-on-sync)) |
+| `AGENTFERRY_HOST_KEEPALIVE` | `0` | source: also refresh with nobody asking, as soon as the token is due |
 | `AGENTFERRY_AUTO_UPDATE` | `1` | `0`: the daemon does not check for updates |
 
 The full table (state directory, discovery, harness paths and binaries, timings, update channel, logging) is in
@@ -372,7 +397,11 @@ refused, unpair → credentials deleted. `tests/remote_auth.rs` runs remote sign
 scripts: refused while off, a codex-like sign-in whose localhost callback is forwarded from the source's port to the
 follower's, a claude-like one whose pasted code is typed into its prompt, one at a time, the source's timeout closing the
 forward, a clicked link, cancel, and taking the permission back. `tests/keepalive.rs` runs a source with a fake `claude`:
-not run with an hour left, run once inside twice the margin, not again over dozens of polls. `tests/cli.rs` runs the real
+not run with an hour left, run once inside twice the margin, not again over dozens of polls. `tests/refresh.rs` runs refresh
+on sync with a fake `claude` that refreshes only a token marked expired, over a credentials file and a fake `security`
+(the Keychain): a connect-time refresh reaching a follower, a Claude Code that does not refresh leaving the store byte for
+byte as it was, the cooldown and the lock, undoing a refresh a stopped daemon left, and no refresh token in any log line or
+frame on the wire. `tests/cli.rs` runs the real
 binary as a daemon and drives it through the CLI. No test reads the real `~/.claude`, `~/.codex` or the Keychain.
 
 Releasing is a tag push; see [docs/releases.md](docs/releases.md). The README's images are SVGs in `docs/assets/`.
