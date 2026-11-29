@@ -3,7 +3,11 @@
 use crate::util::{expand_tilde, home};
 use anyhow::{Context, Result, bail};
 use iroh::RelayUrl;
-use std::{net::SocketAddr, path::PathBuf, time::Duration};
+use std::{
+    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
+    path::PathBuf,
+    time::Duration,
+};
 
 /// Which relays the endpoint uses.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,6 +47,49 @@ pub struct ClaudeConfig {
 pub struct CodexConfig {
     /// `$CODEX_HOME/auth.json`.
     pub auth: PathBuf,
+    /// The `codex` binary (for `agentferry login codex`).
+    pub bin: String,
+}
+
+/// Remote sign-in: a follower's harness signs in with the browser on its source.
+#[derive(Debug, Clone)]
+pub struct RemoteAuthConfig {
+    /// On a source: open sign-in pages for every paired follower (`AGENTFERRY_REMOTE_AUTH=1`). Without it, only followers
+    /// allowed one by one with `agentferry remote-auth allow`.
+    pub enabled: bool,
+    /// Sign-in sites a source opens besides the built-in ones (`AGENTFERRY_REMOTE_AUTH_HOSTS`, comma list of host names).
+    pub extra_hosts: Vec<String>,
+    /// What opens a URL in the browser (default `open` on macOS, `xdg-open` elsewhere).
+    pub open_bin: String,
+    /// The loopback addresses a source listens on for a forwarded localhost callback. The first must bind; the others
+    /// are best effort (a browser may try `localhost` as ::1 first).
+    pub listen: Vec<IpAddr>,
+    /// How long one sign-in may take before it is stopped (and its forward closed).
+    pub timeout: Duration,
+}
+
+impl Default for RemoteAuthConfig {
+    fn default() -> Self {
+        RemoteAuthConfig {
+            enabled: false,
+            extra_hosts: vec![],
+            open_bin: default_open_bin().into(),
+            listen: vec![
+                IpAddr::V4(Ipv4Addr::LOCALHOST),
+                IpAddr::V6(Ipv6Addr::LOCALHOST),
+            ],
+            timeout: Duration::from_secs(600),
+        }
+    }
+}
+
+/// `open` on macOS, `xdg-open` elsewhere.
+pub fn default_open_bin() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -69,6 +116,9 @@ pub struct Config {
     pub pair_ttl: Duration,
     /// Nudge the local Claude Code to refresh before its token expires (source only).
     pub keepalive: bool,
+    /// The least time between two keepalive runs (ten minutes).
+    pub keepalive_cooldown: Duration,
+    pub remote_auth: RemoteAuthConfig,
 }
 
 fn env(name: &str) -> Option<String> {
@@ -175,6 +225,7 @@ impl Config {
                 auth: env("AGENTFERRY_CODEX_AUTH")
                     .map(|p| expand_tilde(&p))
                     .unwrap_or_else(|| codex_home.join("auth.json")),
+                bin: env("AGENTFERRY_CODEX_BIN").unwrap_or_else(|| "codex".into()),
             },
             adapters_file: env("AGENTFERRY_ADAPTERS")
                 .map(|p| expand_tilde(&p))
@@ -184,6 +235,20 @@ impl Config {
             ping: env_secs("AGENTFERRY_PING_SECS", 15)?,
             pair_ttl: env_secs("AGENTFERRY_PAIR_TTL_SECS", 600)?,
             keepalive: env_bool("AGENTFERRY_HOST_KEEPALIVE"),
+            keepalive_cooldown: Duration::from_secs(600),
+            remote_auth: RemoteAuthConfig {
+                enabled: env_bool("AGENTFERRY_REMOTE_AUTH"),
+                extra_hosts: env("AGENTFERRY_REMOTE_AUTH_HOSTS")
+                    .map(|v| {
+                        v.split(',')
+                            .map(|h| h.trim().to_ascii_lowercase())
+                            .filter(|h| !h.is_empty())
+                            .collect()
+                    })
+                    .unwrap_or_default(),
+                open_bin: env("AGENTFERRY_OPEN_BIN").unwrap_or_else(|| default_open_bin().into()),
+                ..RemoteAuthConfig::default()
+            },
             home: home_dir,
         })
     }

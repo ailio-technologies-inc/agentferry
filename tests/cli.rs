@@ -152,6 +152,34 @@ fn cli_against_a_running_daemon() {
     );
     assert!(ok(root, &["status"]).contains("source for: claude"));
 
+    // The badge line the herdr plugin reads: state, label · time left, warning.
+    let badge = ok(root, &["status", "--badge", "claude"]);
+    let fields: Vec<&str> = badge.trim_end_matches('\n').split('\t').collect();
+    assert_eq!(fields.len(), 3, "{badge:?}");
+    assert_eq!(fields[0], "ok");
+    assert!(fields[1].starts_with("acct-A · "), "{badge:?}");
+    assert!(!badge.contains("FAKE"));
+    assert!(ok(root, &["status", "--badge", "codex"]).starts_with("none\t"));
+    let t = Instant::now();
+    let v: Value = serde_json::from_str(&ok(root, &["status", "--wait", "1", "--json"])).unwrap();
+    assert_eq!(v["label"], "cli-test");
+    assert!(t.elapsed() < Duration::from_secs(5));
+
+    // Remote sign-in needs a source to follow; the source side needs a follower's sign-in waiting.
+    let out = run(root, &["login", "--no-wait"]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("follows no source"));
+    let out = run(root, &["login-code", "abc"]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("no follower's sign-in is waiting"));
+    assert!(
+        !run(root, &["remote-auth", "allow", "nobody"])
+            .status
+            .success()
+    );
+    assert!(!run(root, &["login", "--cancel"]).status.success());
+    assert!(ok(root, &["status"]).contains("keepalive: off"));
+
     // A source is not following anything: the hook returns at once, silently.
     let t = Instant::now();
     let out = run(root, &["hook", "session-start"]);
@@ -192,4 +220,62 @@ fn plugin_manifests_are_valid() {
     assert_eq!(market["plugins"][0]["source"], "./plugin");
     let command = std::fs::read_to_string(root.join("plugin/commands/agentferry.md")).unwrap();
     assert!(command.starts_with("---\n") && command.contains("allowed-tools: Bash(agentferry *)"));
+    assert!(command.contains("login"));
+
+    // The herdr plugin: its version tracks the crate, and every script a command names exists.
+    let herdr = std::fs::read_to_string(root.join("herdr/herdr-plugin.toml")).unwrap();
+    assert!(
+        herdr.contains(&format!("\nversion = \"{}\"\n", env!("CARGO_PKG_VERSION"))),
+        "herdr plugin version tracks the crate"
+    );
+    for line in herdr
+        .lines()
+        .filter(|l| l.starts_with("command = [\"sh\", "))
+    {
+        let script = line.split('"').nth(3).unwrap();
+        assert!(root.join("herdr").join(script).exists(), "{script}");
+    }
+}
+
+#[test]
+fn herdr_helpers() {
+    let dir = tempfile::tempdir().unwrap();
+    let pipe = |args: &[&str], input: &str| -> Output {
+        let mut child = cmd(dir.path())
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(input.as_bytes())
+            .unwrap();
+        child.wait_with_output().unwrap()
+    };
+    // `herdr agent list` as herdr 0.9.5 prints it.
+    let agents = r#"{"id":"cli:agent:list","result":{"agents":[{"agent":"claude","agent_status":"idle","pane_id":"w1:p1"},{"agent":"pi","pane_id":"w1:p2"},{"agent":"codex","pane_id":"w2:p1"}],"type":"agent_list"}}"#;
+    let out = pipe(&["herdr", "agent-panes"], agents);
+    assert_eq!(
+        String::from_utf8(out.stdout).unwrap(),
+        "w1:p1\tclaude\nw2:p1\tcodex\n"
+    );
+    let machines = r#"[{"id":"m_1","label":"workbox","target":"you@workbox","session":"default","enabled":true,"selected":false}]"#;
+    let out = pipe(&["herdr", "machines"], machines);
+    assert_eq!(
+        String::from_utf8(out.stdout).unwrap(),
+        "m_1\tworkbox\tyou@workbox\ttrue\tfalse\n"
+    );
+    let out = pipe(
+        &["herdr", "auth-error"],
+        "\u{1b}[31mAPI Error: 401 {\"type\":\"error\",\"error\":{\"type\":\"authentication_error\"}}\u{1b}[0m · Please run /login",
+    );
+    assert!(out.status.success());
+    assert_eq!(
+        pipe(&["herdr", "auth-error"], "all good").status.code(),
+        Some(1)
+    );
 }

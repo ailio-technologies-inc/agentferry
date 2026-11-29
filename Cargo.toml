@@ -1,6 +1,6 @@
 [package]
 name = "agentferry"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 description = "Keep every machine your coding agents run on signed in as your main machine's account, peer to peer over Iroh"
 license = "MIT OR Apache-2.0"
@@ -29,6 +29,7 @@ tar = "0.4"
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time", "process", "io-util", "fs"] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+url = "2.5.9"
 webpki-roots = "1"
 
 [dev-dependencies]

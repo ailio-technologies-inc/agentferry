@@ -211,6 +211,24 @@ pub fn human_until(ms: i64, now: i64) -> String {
     }
 }
 
+/// "3h 58m", "12m", "expired": the time left until `ms`, for badges.
+pub fn human_left(ms: i64, now: i64) -> String {
+    let d = (ms - now) / 1000;
+    if d <= 0 {
+        return "expired".into();
+    }
+    let d = d as u64;
+    if d >= 86_400 {
+        format!("{}d {}h", d / 86_400, (d % 86_400) / 3600)
+    } else if d >= 3600 {
+        format!("{}h {}m", d / 3600, (d % 3600) / 60)
+    } else if d >= 60 {
+        format!("{}m", d / 60)
+    } else {
+        format!("{d}s")
+    }
+}
+
 /// Constant-time byte comparison.
 pub fn ct_eq(a: &[u8], b: &[u8]) -> bool {
     if a.len() != b.len() {
@@ -258,6 +276,13 @@ mod tests {
     fn rfc3339_known_dates() {
         assert_eq!(rfc3339(0), "1970-01-01T00:00:00.000Z");
         assert_eq!(rfc3339(1_798_000_000_123), "2026-12-23T04:26:40.123Z");
+    }
+
+    #[test]
+    fn time_left() {
+        assert_eq!(human_left(3_600_000 * 4 - 120_000, 0), "3h 58m");
+        assert_eq!(human_left(90_000, 0), "1m");
+        assert_eq!(human_left(0, 5), "expired");
     }
 
     #[test]

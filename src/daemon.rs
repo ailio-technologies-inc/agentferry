@@ -6,9 +6,10 @@ use crate::{
     config::Config,
     net,
     proto::{
-        ALPN, Live, Msg, PROTO, Selection, StandingAccount, is_newer, next_generation, read_msg,
-        write_msg,
+        ALPN, FEATURE_REMOTE_AUTH, Live, Msg, PROTO, Secret, Selection, StandingAccount, is_newer,
+        next_generation, read_msg, write_msg,
     },
+    remote_auth::{self, LoginStatus, PtyEvent, PtyLogin},
     state::{AccountSet, AppliedKind, Followed, FollowerPeer, HostPeer, Store},
     ticket::{PendingPairings, Ticket},
     util::now_ms,
@@ -21,7 +22,11 @@ use std::{
     sync::{Arc, Mutex, MutexGuard},
     time::{Duration, Instant},
 };
-use tokio::sync::{Notify, mpsc, watch};
+use tokio::{
+    io::AsyncWriteExt,
+    net::{TcpListener, TcpStream},
+    sync::{Notify, mpsc, watch},
+};
 use tracing::{debug, info, warn};
 
 /// What a follower should write for a Selection now.
@@ -83,6 +88,9 @@ pub struct PeerStatus {
     pub label: String,
     pub connected: bool,
     pub paired_at: i64,
+    /// On a source, for a follower: this follower may have its sign-in pages opened here (`agentferry remote-auth`).
+    #[serde(default)]
+    pub remote_auth: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -97,6 +105,36 @@ pub struct HarnessStatus {
     pub expires_at: Option<i64>,
     pub generation: Option<u64>,
     pub standing_accounts: usize,
+    /// Whether the credential is usable now: unexpired, and a live one not within the margin of its expiry.
+    #[serde(default)]
+    pub fresh: bool,
+    /// Seconds until `expires_at` (negative once past).
+    #[serde(default)]
+    pub time_left_secs: Option<i64>,
+}
+
+/// The source keepalive (`AGENTFERRY_HOST_KEEPALIVE`).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct KeepaliveStatus {
+    pub enabled: bool,
+    /// When `claude -p` last ran (Unix ms).
+    pub last_run_at: Option<i64>,
+    /// `running`, `ok`, `exit <code>`, `timed out`, or why it could not run.
+    pub last_result: Option<String>,
+    /// Runs since the daemon started.
+    pub runs: u64,
+}
+
+/// Whether the keepalive should run now: the live token is within twice the margin of its expiry, and the last run is at
+/// least `cooldown_ms` ago.
+pub fn keepalive_due(
+    expires_at: i64,
+    now: i64,
+    margin_ms: i64,
+    last_run_at: Option<i64>,
+    cooldown_ms: i64,
+) -> bool {
+    expires_at - now <= 2 * margin_ms && last_run_at.is_none_or(|t| now - t >= cooldown_ms)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -111,6 +149,18 @@ pub struct Status {
     /// The updater's state, when the daemon runs one.
     #[serde(default)]
     pub update: Option<crate::update::UpdateStatus>,
+    /// On a source: every follower may have its sign-in pages opened here (`AGENTFERRY_REMOTE_AUTH=1`).
+    #[serde(default)]
+    pub remote_auth: bool,
+    /// This machine's own sign-in through its source (`agentferry login`), current or last.
+    #[serde(default)]
+    pub login: Option<LoginStatus>,
+    /// A follower's sign-in this machine serves as its source, current or last.
+    #[serde(default)]
+    pub remote_login: Option<LoginStatus>,
+    /// The keepalive, on a source for claude.
+    #[serde(default)]
+    pub keepalive: Option<KeepaliveStatus>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -159,7 +209,29 @@ struct Inner {
     host_tx: Mutex<Option<mpsc::UnboundedSender<Msg>>>,
     shutdown: watch::Sender<bool>,
     last_errors: Mutex<HashMap<String, String>>,
-    last_keepalive: Mutex<Option<Instant>>,
+    keepalive: Mutex<KeepaliveStatus>,
+    /// What the source said it supports, while connected to it.
+    host_features: Mutex<Vec<String>>,
+    /// This machine's sign-in through its source (`agentferry login`).
+    login: Mutex<Option<FollowerLogin>>,
+    /// A follower's sign-in served here.
+    hosted: Mutex<Option<HostedLogin>>,
+    /// Bumped whenever something `status` shows changes (for `status --wait`).
+    revision: watch::Sender<u64>,
+}
+
+struct FollowerLogin {
+    status: LoginStatus,
+    /// The harness's sign-in in its pty; `None` for a page opened from a link (`login --url`), or once it is over.
+    pty: Option<Arc<PtyLogin>>,
+    cancel: Arc<Notify>,
+}
+
+struct HostedLogin {
+    status: LoginStatus,
+    follower: EndpointId,
+    /// Stops the localhost listeners.
+    stop: watch::Sender<bool>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -204,7 +276,14 @@ impl Daemon {
             host_tx: Mutex::new(None),
             shutdown: watch::Sender::new(false),
             last_errors: Mutex::new(HashMap::new()),
-            last_keepalive: Mutex::new(None),
+            keepalive: Mutex::new(KeepaliveStatus {
+                enabled: cfg.keepalive,
+                ..Default::default()
+            }),
+            host_features: Mutex::new(vec![]),
+            login: Mutex::new(None),
+            hosted: Mutex::new(None),
+            revision: watch::Sender::new(0),
             cfg,
         });
         info!(node_id = %inner.ep.id(), label = %inner.cfg.label, "agentferry daemon started");
@@ -520,6 +599,8 @@ impl Daemon {
         let sh = lock(&inner.shared);
         let followers_conns = lock(&inner.followers);
         let host_connected = lock(&inner.host_tx).is_some();
+        let now = now_ms();
+        let margin = inner.margin_ms();
         let mut harnesses = vec![];
         for name in inner.adapters.keys() {
             let standing = sh
@@ -538,6 +619,10 @@ impl Daemon {
                     expires_at: p.and_then(|p| p.live.as_ref()).and_then(|l| l.expires_at),
                     generation: p.map(|p| p.generation),
                     standing_accounts: standing,
+                    fresh: p
+                        .and_then(|p| p.live.as_ref())
+                        .is_some_and(|l| l.expires_at.is_none_or(|e| e - now > margin)),
+                    time_left_secs: None,
                 }
             } else if let Some(f) = sh.state.followed.get(name) {
                 HarnessStatus {
@@ -556,11 +641,17 @@ impl Daemon {
                     expires_at: f.applied_expires_at,
                     generation: Some(f.selection.generation),
                     standing_accounts: standing,
+                    fresh: is_fresh(f, now, margin),
+                    time_left_secs: None,
                 }
             } else {
                 continue;
             };
-            harnesses.push(h);
+            let time_left_secs = h.expires_at.map(|e| (e - now) / 1000);
+            harnesses.push(HarnessStatus {
+                time_left_secs,
+                ..h
+            });
         }
         Status {
             node_id: inner.ep.id().to_string(),
@@ -572,6 +663,7 @@ impl Daemon {
                 label: h.label.clone(),
                 connected: host_connected,
                 paired_at: h.paired_at,
+                remote_auth: false,
             }),
             followers: sh
                 .peers
@@ -582,11 +674,225 @@ impl Daemon {
                     label: f.label.clone(),
                     connected: followers_conns.contains_key(&f.id),
                     paired_at: f.paired_at,
+                    remote_auth: inner.cfg.remote_auth.enabled || f.remote_auth,
                 })
                 .collect(),
+            keepalive: (inner.cfg.keepalive || sh.state.sources.iter().any(|s| s == "claude"))
+                .then(|| lock(&inner.keepalive).clone()),
             harnesses,
             update: crate::update::status(),
+            remote_auth: inner.cfg.remote_auth.enabled,
+            login: lock(&inner.login).as_ref().map(|l| l.status.clone()),
+            remote_login: lock(&inner.hosted).as_ref().map(|h| h.status.clone()),
         }
+    }
+
+    /// Waits until something `status` shows changes, or `timeout`.
+    pub async fn wait_change(&self, timeout: Duration) {
+        let mut rx = self.inner.revision.subscribe();
+        let _ = tokio::time::timeout(timeout, rx.changed()).await;
+    }
+
+    /// On a source: lets a follower (label, id or id prefix) have its sign-in pages opened here, or stops it.
+    pub fn set_remote_auth(&self, peer: &str, allow: bool) -> Result<String> {
+        let inner = &self.inner;
+        let peer = peer.trim();
+        let mut sh = lock(&inner.shared);
+        let mut names = vec![];
+        for f in sh.peers.followers.iter_mut() {
+            let id = f.id.to_string();
+            if f.label == peer || id == peer || (peer.len() >= 6 && id.starts_with(peer)) {
+                f.remote_auth = allow;
+                names.push(f.label.clone());
+            }
+        }
+        if names.is_empty() {
+            bail!("no paired follower matches {peer:?} (see `agentferry status`)");
+        }
+        inner.store.save_peers(&sh.peers)?;
+        drop(sh);
+        inner.bump();
+        info!(followers = %names.join(", "), allow, "remote sign-in permission changed");
+        Ok(names.join(", "))
+    }
+
+    /// On a follower: runs `harness`'s own sign-in here, with the browser side on the source. Returns at once; `status`
+    /// shows how it goes.
+    pub async fn login(&self, harness: &str, force: bool) -> Result<LoginStatus> {
+        let inner = &self.inner;
+        inner.adapter(harness)?;
+        let argv = remote_auth::login_command(harness, &inner.cfg.claude.bin, &inner.cfg.codex.bin)
+            .with_context(|| format!("agentferry knows no sign-in command for {harness}"))?;
+        let source = self.login_preflight()?;
+        {
+            let sh = lock(&inner.shared);
+            if !force && sh.state.followed.contains_key(harness) {
+                bail!(
+                    "this machine follows {harness} from {source}, which would overwrite a sign-in made here: sign in on {source} instead (or pass --force)"
+                );
+            }
+            if sh.state.sources.iter().any(|s| s == harness) {
+                bail!("this machine is the source for {harness}: sign in here directly");
+            }
+        }
+        let (tx, rx) = mpsc::unbounded_channel();
+        let pty = Arc::new(PtyLogin::spawn(&argv, tx.clone())?);
+        let status = self.begin_login(harness, &source, Some(pty));
+        info!(harness, %source, "started a sign-in through the source");
+        tokio::spawn(follower_login_task(
+            inner.clone(),
+            status.id.clone(),
+            harness.to_string(),
+            rx,
+            None,
+        ));
+        Ok(status)
+    }
+
+    /// On a follower: opens a sign-in page some program here printed (a link clicked in a terminal) in the source's
+    /// browser, forwarding its localhost callback.
+    pub async fn login_url(&self, url: &str) -> Result<LoginStatus> {
+        let inner = &self.inner;
+        let url = url.trim().to_string();
+        remote_auth::check_url(&url, &inner.cfg.remote_auth.extra_hosts)?;
+        let source = self.login_preflight()?;
+        let harness = match remote_auth::site(&url).as_deref() {
+            Some("auth.openai.com") => "codex",
+            _ => "claude",
+        };
+        let (tx, rx) = mpsc::unbounded_channel();
+        let status = self.begin_login(harness, &source, None);
+        let _ = tx.send(PtyEvent::Url(url));
+        tokio::spawn(follower_login_task(
+            inner.clone(),
+            status.id.clone(),
+            harness.to_string(),
+            rx,
+            Some(tx),
+        ));
+        Ok(status)
+    }
+
+    /// Checks a follower can sign in through its source now; returns the source's label. Cancels a link-opened sign-in
+    /// still running.
+    fn login_preflight(&self) -> Result<String> {
+        let inner = &self.inner;
+        let source = lock(&inner.shared)
+            .peers
+            .host
+            .as_ref()
+            .map(|h| h.label.clone())
+            .context("this machine follows no source: pair it first (`agentferry pair` there, `agentferry follow <ticket>` here)")?;
+        if lock(&inner.host_tx).is_none() {
+            bail!("the source ({source}) is not connected");
+        }
+        if !lock(&inner.host_features)
+            .iter()
+            .any(|f| f == FEATURE_REMOTE_AUTH)
+        {
+            bail!(
+                "the source ({source}) runs an agentferry without remote sign-in (0.3.0 or newer has it)"
+            );
+        }
+        let login = lock(&inner.login);
+        if let Some(l) = login.as_ref()
+            && !l.status.is_over()
+        {
+            if l.pty.is_some() {
+                bail!(
+                    "a sign-in is already running ({}); wait for it, or stop it with `agentferry login --cancel`",
+                    l.status.harness
+                );
+            }
+            l.cancel.notify_one();
+        }
+        Ok(source)
+    }
+
+    fn begin_login(&self, harness: &str, source: &str, pty: Option<Arc<PtyLogin>>) -> LoginStatus {
+        let status = LoginStatus {
+            id: format!("{:016x}", rand::random::<u64>()),
+            harness: harness.into(),
+            peer: source.into(),
+            state: "starting".into(),
+            site: None,
+            redirect_port: None,
+            wants_code: false,
+            started_at: now_ms(),
+            ended_at: None,
+            message: Some(if pty.is_some() {
+                format!("running {harness}'s sign-in")
+            } else {
+                "sending the page to the source".into()
+            }),
+        };
+        *lock(&self.inner.login) = Some(FollowerLogin {
+            status: status.clone(),
+            pty,
+            cancel: Arc::new(Notify::new()),
+        });
+        self.inner.bump();
+        status
+    }
+
+    /// Stops the sign-in running here (on a follower) or served here (on a source).
+    pub fn login_cancel(&self) -> Result<String> {
+        let inner = &self.inner;
+        if let Some(l) = lock(&inner.login).as_ref()
+            && !l.status.is_over()
+        {
+            l.cancel.notify_one();
+            return Ok(format!("{} sign-in", l.status.harness));
+        }
+        let hosted = lock(&inner.hosted)
+            .as_ref()
+            .filter(|h| !h.status.is_over())
+            .map(|h| {
+                (
+                    h.status.id.clone(),
+                    h.status.harness.clone(),
+                    h.status.peer.clone(),
+                )
+            });
+        if let Some((id, harness, peer)) = hosted {
+            host_login_end(inner, &id, "failed", "cancelled on the source", true);
+            return Ok(format!("{harness} sign-in for {peer}"));
+        }
+        bail!("no sign-in is running")
+    }
+
+    /// On a source: relays the code a follower's sign-in page showed to that follower, which types it into the harness.
+    pub fn login_code(&self, code: &str) -> Result<LoginStatus> {
+        let inner = &self.inner;
+        let code = code.trim();
+        if code.is_empty() {
+            bail!("empty code");
+        }
+        let (follower, status) = lock(&inner.hosted)
+            .as_ref()
+            .filter(|h| !h.status.is_over())
+            .map(|h| (h.follower, h.status.clone()))
+            .context("no follower's sign-in is waiting here (a follower starts one with `agentferry login`)")?;
+        let tx = lock(&inner.followers)
+            .get(&follower)
+            .map(|(_, tx)| tx.clone())
+            .with_context(|| format!("{} is not connected", status.peer))?;
+        tx.send(Msg::AuthCode {
+            login_id: status.id.clone(),
+            code: Secret(code.to_string()),
+        })
+        .map_err(|_| anyhow::anyhow!("{} is not connected", status.peer))?;
+        info!(follower = %status.peer, harness = %status.harness, "relayed a sign-in code to the follower");
+        update_hosted(inner, &status.id, |s| {
+            s.message = Some(format!(
+                "code sent to {}; finishing the sign-in there",
+                s.peer
+            ))
+        });
+        Ok(lock(&inner.hosted)
+            .as_ref()
+            .map(|h| h.status.clone())
+            .unwrap_or(status))
     }
 
     /// Whether `harness`'s credential here is fresh; on a follower whose credential is stale, waits up to `timeout` for a
@@ -644,6 +950,11 @@ impl Inner {
         self.cfg.live_margin.as_millis() as i64
     }
 
+    /// Something `status` shows changed.
+    fn bump(&self) {
+        self.revision.send_modify(|v| *v += 1);
+    }
+
     fn stopping(&self) -> bool {
         *self.shutdown.borrow()
     }
@@ -698,7 +1009,7 @@ async fn poll_sources(inner: &Arc<Inner>) {
         match read {
             Ok(Ok(Some((account, live)))) => {
                 inner.clear_error(&key);
-                maybe_keepalive(inner, &h, &live);
+                maybekeep_openalive(inner, &h, &live);
                 if let Err(e) = publish(inner, &h, account, live) {
                     inner.note_error(&key, &e);
                 }
@@ -741,28 +1052,37 @@ fn publish(inner: &Inner, harness: &str, account: Account, live: Live) -> Result
         debug!(harness, account = %account.label, generation, "publishing a new live credential");
     }
     inner.published.send_modify(|v| *v += 1);
+    inner.bump();
     Ok(())
 }
 
 /// With `AGENTFERRY_HOST_KEEPALIVE=1`, a minimal `claude -p` run shortly before the token expires, so Claude Code itself
 /// refreshes it (Claude Code stays the only refresher). At most once every ten minutes.
-fn maybe_keepalive(inner: &Arc<Inner>, harness: &str, live: &Live) {
+fn maybekeep_openalive(inner: &Arc<Inner>, harness: &str, live: &Live) {
     if !inner.cfg.keepalive || harness != "claude" {
         return;
     }
     let Some(exp) = live.expires_at else { return };
-    if exp - now_ms() > 2 * inner.margin_ms() {
-        return;
-    }
+    let now = now_ms();
     {
-        let mut last = lock(&inner.last_keepalive);
-        if last.is_some_and(|t| t.elapsed() < Duration::from_secs(600)) {
+        let mut k = lock(&inner.keepalive);
+        if !keepalive_due(
+            exp,
+            now,
+            inner.margin_ms(),
+            k.last_run_at,
+            inner.cfg.keepalive_cooldown.as_millis() as i64,
+        ) {
             return;
         }
-        *last = Some(Instant::now());
+        k.last_run_at = Some(now);
+        k.last_result = Some("running".into());
+        k.runs += 1;
     }
+    inner.bump();
     let bin = inner.cfg.claude.bin.clone();
     info!("live token near expiry: running `claude -p` so Claude Code refreshes it");
+    let inner = inner.clone();
     tokio::spawn(async move {
         let run = tokio::process::Command::new(&bin)
             .args(["-p", "Reply with OK."])
@@ -771,12 +1091,26 @@ fn maybe_keepalive(inner: &Arc<Inner>, harness: &str, live: &Live) {
             .stderr(std::process::Stdio::null())
             .kill_on_drop(true)
             .status();
-        match tokio::time::timeout(Duration::from_secs(120), run).await {
-            Ok(Ok(s)) if s.success() => debug!("keepalive run finished"),
-            Ok(Ok(s)) => warn!(status = ?s.code(), "keepalive run failed"),
-            Ok(Err(e)) => warn!(error = %e, "keepalive: could not run {bin}"),
-            Err(_) => warn!("keepalive run timed out"),
-        }
+        let result = match tokio::time::timeout(Duration::from_secs(120), run).await {
+            Ok(Ok(s)) if s.success() => {
+                debug!("keepalive run finished");
+                "ok".to_string()
+            }
+            Ok(Ok(s)) => {
+                warn!(status = ?s.code(), "keepalive run failed");
+                format!("exit {}", s.code().map_or("?".into(), |c| c.to_string()))
+            }
+            Ok(Err(e)) => {
+                warn!(error = %e, "keepalive: could not run {bin}");
+                format!("could not run {bin}: {e}")
+            }
+            Err(_) => {
+                warn!("keepalive run timed out");
+                "timed out".into()
+            }
+        };
+        lock(&inner.keepalive).last_result = Some(result);
+        inner.bump();
     });
 }
 
@@ -834,6 +1168,7 @@ async fn serve_pairing(inner: &Inner, conn: Connection, remote: EndpointId) {
             id: remote,
             label: label.clone(),
             paired_at: now_ms(),
+            remote_auth: false,
         });
         if let Err(e) = inner.store.save_peers(&sh.peers) {
             warn!(error = %e, "saving peers");
@@ -871,7 +1206,7 @@ async fn serve_follower(inner: &Arc<Inner>, conn: Connection, remote: EndpointId
         anyhow::Ok((send, recv, hello))
     })
     .await;
-    let (mut send, recv, label, mut sent_gen, mut sent_acc) = match opened {
+    let (mut send, recv, label, mut sent_gen, mut sent_acc, features) = match opened {
         Ok(Ok((
             send,
             recv,
@@ -880,8 +1215,16 @@ async fn serve_follower(inner: &Arc<Inner>, conn: Connection, remote: EndpointId
                 label,
                 last_generation,
                 accounts_version,
+                features,
             }),
-        ))) if proto == PROTO => (send, recv, label, last_generation, accounts_version),
+        ))) if proto == PROTO => (
+            send,
+            recv,
+            label,
+            last_generation,
+            accounts_version,
+            features,
+        ),
         _ => {
             debug!(peer = %remote.fmt_short(), "follower sent no valid Hello");
             conn.close(0u32.into(), b"");
@@ -892,12 +1235,22 @@ async fn serve_follower(inner: &Arc<Inner>, conn: Connection, remote: EndpointId
     let (tx, mut ctrl) = mpsc::unbounded_channel();
     let stable = conn.stable_id();
     lock(&inner.followers).insert(remote, (stable, tx));
+    inner.bump();
     let mut frames = spawn_reader(recv);
     let mut published = inner.published.subscribe();
     let mut ping = tokio::time::interval(inner.cfg.ping);
     ping.tick().await;
     let mut last_seen = Instant::now();
     let result: Result<()> = async {
+        if !features.is_empty() {
+            write_msg(
+                &mut send,
+                &Msg::Features {
+                    features: vec![FEATURE_REMOTE_AUTH.into()],
+                },
+            )
+            .await?;
+        }
         send_updates(inner, &mut send, &mut sent_gen, &mut sent_acc).await?;
         loop {
             tokio::select! {
@@ -913,6 +1266,14 @@ async fn serve_follower(inner: &Arc<Inner>, conn: Connection, remote: EndpointId
                             inner.store.save_peers(&sh.peers)?;
                             info!(peer = %remote.fmt_short(), %label, "the follower unpaired");
                             break;
+                        }
+                        Msg::AuthRequest { login_id, harness, url, code_prompt } => {
+                            let peer = FollowerConn { conn: &conn, id: remote, label: &label };
+                            let reply = host_auth_request(inner, peer, login_id, harness, url, code_prompt).await;
+                            write_msg(&mut send, &reply).await?;
+                        }
+                        Msg::AuthDone { login_id, ok, message } => {
+                            host_login_finish(inner, &login_id, if ok { "done" } else { "failed" }, &message);
                         }
                         _ => {}
                     }
@@ -946,6 +1307,14 @@ async fn serve_follower(inner: &Arc<Inner>, conn: Connection, remote: EndpointId
             conns.remove(&remote);
         }
     }
+    let hosted = lock(&inner.hosted)
+        .as_ref()
+        .filter(|h| h.follower == remote && !h.status.is_over())
+        .map(|h| h.status.id.clone());
+    if let Some(id) = hosted {
+        host_login_finish(inner, &id, "failed", "the follower disconnected");
+    }
+    inner.bump();
     match result {
         Ok(()) => info!(peer = %remote.fmt_short(), %label, "follower disconnected"),
         Err(e) => {
@@ -1024,6 +1393,15 @@ async fn follow_loop(inner: Arc<Inner>) {
             Err(e) => inner.note_error("follow", &e),
         }
         *lock(&inner.host_tx) = None;
+        lock(&inner.host_features).clear();
+        let active = lock(&inner.login)
+            .as_ref()
+            .filter(|l| !l.status.is_over())
+            .map(|l| l.status.id.clone());
+        if let Some(id) = active {
+            finish_login(&inner, &id, "failed", "lost the connection to the source");
+        }
+        inner.bump();
         if started.elapsed() > Duration::from_secs(30) {
             backoff = Duration::from_millis(500);
         }
@@ -1068,11 +1446,14 @@ async fn run_session(inner: &Arc<Inner>, host: &HostPeer) -> Result<SessionEnd> 
             label: inner.cfg.label.clone(),
             last_generation,
             accounts_version,
+            features: vec![FEATURE_REMOTE_AUTH.into()],
         },
     )
     .await?;
     let (tx, mut ctrl) = mpsc::unbounded_channel();
     *lock(&inner.host_tx) = Some(tx);
+    inner.bump();
+    let forwards = tokio::spawn(accept_forwards(inner.clone(), conn.clone()));
     inner.clear_error("follow");
     info!(source = %host.id.fmt_short(), label = %host.label, "connected to the source");
     let mut frames = spawn_reader(recv);
@@ -1094,6 +1475,22 @@ async fn run_session(inner: &Arc<Inner>, host: &HostPeer) -> Result<SessionEnd> 
                             forget_host(inner)?;
                             return Ok(SessionEnd::Unpaired);
                         }
+                        Msg::Features { features } => {
+                            *lock(&inner.host_features) = features;
+                            inner.bump();
+                        }
+                        Msg::AuthOpened { login_id, forwarding } => on_auth_opened(inner, &login_id, forwarding, &host.label),
+                        Msg::AuthRefused { login_id, reason } => {
+                            // Before the page opened, a refusal; after, the source ended it (timeout, cancel).
+                            let opened = lock(&inner.login)
+                                .as_ref()
+                                .is_some_and(|l| l.status.id == login_id && l.status.state == "opened");
+                            let state = if opened { "failed" } else { "refused" };
+                            if finish_login(inner, &login_id, state, &reason) {
+                                send_to_host(inner, Msg::AuthDone { login_id, ok: false, message: reason });
+                            }
+                        }
+                        Msg::AuthCode { login_id, code } => on_auth_code(inner, &login_id, code),
                         _ => {}
                     }
                 }
@@ -1118,6 +1515,7 @@ async fn run_session(inner: &Arc<Inner>, host: &HostPeer) -> Result<SessionEnd> 
         }
     }
     .await;
+    forwards.abort();
     *lock(&inner.host_tx) = None;
     conn.close(0u32.into(), b"bye");
     if matches!(end, Ok(SessionEnd::Closed)) {
@@ -1276,6 +1674,9 @@ fn apply_harness(inner: &Inner, harness: &str, new_sel: Option<Selection>) {
     }
     drop(sh);
     inner.applied.notify_waiters();
+    if !unchanged {
+        inner.bump();
+    }
 }
 
 /// Forgets the source: deletes the credentials written for it, its standing accounts and the followed state.
@@ -1297,6 +1698,452 @@ fn forget_host(inner: &Inner) -> Result<()> {
     inner.store.save_peers(&sh.peers)?;
     drop(sh);
     inner.applied.notify_waiters();
+    inner.bump();
+    Ok(())
+}
+
+// ---- Remote sign-in -----------------------------------------------------------------------------------------------------
+
+fn send_to_host(inner: &Inner, m: Msg) -> bool {
+    lock(&inner.host_tx)
+        .as_ref()
+        .is_some_and(|tx| tx.send(m).is_ok())
+}
+
+/// Changes this machine's sign-in `id`, if it is still the current one and not over.
+fn update_login(inner: &Inner, id: &str, f: impl FnOnce(&mut LoginStatus)) {
+    let changed = match lock(&inner.login).as_mut() {
+        Some(l) if l.status.id == id && !l.status.is_over() => {
+            f(&mut l.status);
+            true
+        }
+        _ => false,
+    };
+    if changed {
+        inner.bump();
+    }
+}
+
+/// Ends this machine's sign-in `id` (stopping its pty). Returns whether it was still running.
+fn finish_login(inner: &Inner, id: &str, state: &str, message: &str) -> bool {
+    let pty = {
+        let mut l = lock(&inner.login);
+        let Some(l) = l
+            .as_mut()
+            .filter(|l| l.status.id == id && !l.status.is_over())
+        else {
+            return false;
+        };
+        l.status.state = state.into();
+        l.status.ended_at = Some(now_ms());
+        l.status.message = Some(message.into());
+        l.pty.take()
+    };
+    if let Some(p) = pty {
+        p.kill();
+    }
+    match state {
+        "done" => info!(%message, "sign-in finished"),
+        _ => warn!(state, %message, "sign-in ended"),
+    }
+    inner.bump();
+    true
+}
+
+/// Follows one sign-in on a follower: sends the URL to the source, ends it when the harness exits, after the timeout, or
+/// when cancelled. `keep_open` holds the event channel open for a sign-in that has no pty.
+async fn follower_login_task(
+    inner: Arc<Inner>,
+    id: String,
+    harness: String,
+    mut rx: mpsc::UnboundedReceiver<PtyEvent>,
+    keep_open: Option<mpsc::UnboundedSender<PtyEvent>>,
+) {
+    let timeout = inner.cfg.remote_auth.timeout;
+    let deadline = tokio::time::Instant::now() + timeout;
+    let cancel = match lock(&inner.login).as_ref() {
+        Some(l) if l.status.id == id => l.cancel.clone(),
+        _ => return,
+    };
+    let done = |ok: bool, message: String| {
+        let state = if ok { "done" } else { "failed" };
+        if finish_login(&inner, &id, state, &message) {
+            send_to_host(
+                &inner,
+                Msg::AuthDone {
+                    login_id: id.clone(),
+                    ok,
+                    message,
+                },
+            );
+        }
+    };
+    loop {
+        tokio::select! {
+            ev = rx.recv() => match ev {
+                Some(PtyEvent::Url(url)) => {
+                    let port = remote_auth::redirect_port(&url);
+                    update_login(&inner, &id, |s| {
+                        s.state = "waiting".into();
+                        s.site = remote_auth::site(&url);
+                        s.redirect_port = port;
+                        s.wants_code = port.is_none() && keep_open.is_none();
+                        s.message = Some(format!("asking {} to open the sign-in page", s.peer));
+                    });
+                    let sent = send_to_host(&inner, Msg::AuthRequest {
+                        login_id: id.clone(),
+                        harness: harness.clone(),
+                        url,
+                        code_prompt: keep_open.is_none(),
+                    });
+                    if !sent {
+                        done(false, "the source is not connected".into());
+                        return;
+                    }
+                }
+                Some(PtyEvent::Exited { ok, code }) => {
+                    let message = if ok {
+                        format!("{harness} is signed in on this machine")
+                    } else {
+                        format!("{harness}'s sign-in exited with status {code}")
+                    };
+                    done(ok, message);
+                    return;
+                }
+                None => return,
+            },
+            _ = tokio::time::sleep_until(deadline) => {
+                done(false, format!("timed out after {}", human_secs(timeout.as_secs())));
+                return;
+            }
+            _ = cancel.notified() => {
+                done(false, "cancelled".into());
+                return;
+            }
+        }
+    }
+}
+
+fn human_secs(s: u64) -> String {
+    if s >= 60 && s.is_multiple_of(60) {
+        format!("{} minutes", s / 60)
+    } else {
+        format!("{s}s")
+    }
+}
+
+fn on_auth_opened(inner: &Inner, id: &str, forwarding: bool, source: &str) {
+    let prompt = lock(&inner.login)
+        .as_ref()
+        .is_some_and(|l| l.status.id == id && l.pty.is_some());
+    update_login(inner, id, |s| {
+        s.state = "opened".into();
+        s.message = Some(match (forwarding, s.redirect_port) {
+            (false, _) if !prompt => format!(
+                "approve it in the browser on {source}; paste a code it shows where the link was printed"
+            ),
+            (true, Some(p)) => format!(
+                "approve it in the browser on {source}; its callback to localhost:{p} comes back here"
+            ),
+            _ => format!(
+                "approve it in the browser on {source}, then run `agentferry login-code <code>` there with the code the page shows"
+            ),
+        });
+    });
+    info!(%source, "the source opened the sign-in page");
+}
+
+fn on_auth_code(inner: &Inner, id: &str, code: Secret) {
+    let pty = lock(&inner.login)
+        .as_ref()
+        .filter(|l| l.status.id == id && !l.status.is_over())
+        .and_then(|l| l.pty.clone());
+    match pty {
+        Some(p) => match p.type_line(&code.0) {
+            Ok(()) => {
+                info!("typed the sign-in code from the source into the harness");
+                update_login(inner, id, |s| {
+                    s.message = Some("code received; finishing the sign-in".into())
+                });
+            }
+            Err(e) => warn!(error = %e, "could not type the sign-in code"),
+        },
+        None => warn!("got a sign-in code, but no sign-in here is waiting for one"),
+    }
+}
+
+/// On a follower: the source opens a stream per TCP connection to the forwarded callback port.
+async fn accept_forwards(inner: Arc<Inner>, conn: Connection) {
+    while let Ok((send, recv)) = conn.accept_bi().await {
+        let inner = inner.clone();
+        tokio::spawn(async move {
+            if let Err(e) = serve_forward(&inner, send, recv).await {
+                debug!(error = %format!("{e:#}"), "forwarded connection ended");
+            }
+        });
+    }
+}
+
+async fn serve_forward(
+    inner: &Inner,
+    mut send: iroh::endpoint::SendStream,
+    mut recv: iroh::endpoint::RecvStream,
+) -> Result<()> {
+    let first = tokio::time::timeout(Duration::from_secs(10), read_msg(&mut recv))
+        .await
+        .context("no header")??;
+    let Some(Msg::Forward { login_id }) = first else {
+        bail!("not a forward");
+    };
+    // Only the port this machine's own sign-in parsed from its own URL: the source cannot pick one.
+    let port = lock(&inner.login)
+        .as_ref()
+        .filter(|l| l.status.id == login_id && !l.status.is_over())
+        .and_then(|l| l.status.redirect_port)
+        .context("no sign-in here is waiting for a callback")?;
+    let tcp = match TcpStream::connect(("127.0.0.1", port)).await {
+        Ok(t) => t,
+        Err(_) => TcpStream::connect(("::1", port))
+            .await
+            .with_context(|| format!("connecting to localhost:{port}"))?,
+    };
+    debug!(port, "forwarding a sign-in callback");
+    let (mut r, mut w) = tcp.into_split();
+    let up = async {
+        let _ = tokio::io::copy(&mut r, &mut send).await;
+        let _ = send.finish();
+    };
+    let down = async {
+        let _ = tokio::io::copy(&mut recv, &mut w).await;
+        let _ = w.shutdown().await;
+    };
+    tokio::join!(up, down);
+    Ok(())
+}
+
+/// On a source: a follower asks to open its sign-in page here.
+/// A connected follower, as the source's session with it knows it.
+struct FollowerConn<'a> {
+    conn: &'a Connection,
+    id: EndpointId,
+    label: &'a str,
+}
+
+async fn host_auth_request(
+    inner: &Arc<Inner>,
+    peer: FollowerConn<'_>,
+    login_id: String,
+    harness: String,
+    url: String,
+    code_prompt: bool,
+) -> Msg {
+    let FollowerConn {
+        conn,
+        id: remote,
+        label,
+    } = peer;
+    let refuse = |reason: String| {
+        warn!(follower = %label, %harness, %reason, "refused a follower's sign-in");
+        Msg::AuthRefused {
+            login_id: login_id.clone(),
+            reason,
+        }
+    };
+    let ra = &inner.cfg.remote_auth;
+    let allowed = ra.enabled
+        || lock(&inner.shared)
+            .peers
+            .followers
+            .iter()
+            .any(|f| f.id == remote && f.remote_auth);
+    if !allowed {
+        return refuse(format!(
+            "remote sign-in is off on {}: set AGENTFERRY_REMOTE_AUTH=1 for its daemon, or run `agentferry remote-auth allow {label}` there",
+            inner.cfg.label
+        ));
+    }
+    if let Err(e) = remote_auth::check_url(&url, &ra.extra_hosts) {
+        return refuse(format!("{e:#}"));
+    }
+    if let Some(h) = lock(&inner.hosted).as_ref()
+        && !h.status.is_over()
+        && h.status.id != login_id
+    {
+        return refuse(format!(
+            "another sign-in is in progress on {} ({} for {}); try again when it ends",
+            inner.cfg.label, h.status.harness, h.status.peer
+        ));
+    }
+    let port = remote_auth::redirect_port(&url);
+    let mut listeners = vec![];
+    if let Some(p) = port {
+        for (i, ip) in ra.listen.iter().enumerate() {
+            match TcpListener::bind((*ip, p)).await {
+                Ok(l) => listeners.push(l),
+                Err(e) if i == 0 => {
+                    return refuse(format!(
+                        "cannot listen on localhost:{p} on {} ({e}); close what uses it and try again",
+                        inner.cfg.label
+                    ));
+                }
+                Err(_) => {}
+            }
+        }
+    }
+    if let Err(e) = remote_auth::open_in_browser(&ra.open_bin, &url).await {
+        return refuse(format!(
+            "could not open the browser on {}: {e:#}",
+            inner.cfg.label
+        ));
+    }
+    let site = remote_auth::site(&url);
+    let (stop, stop_rx) = watch::channel(false);
+    let status = LoginStatus {
+        id: login_id.clone(),
+        harness: harness.clone(),
+        peer: label.into(),
+        state: "opened".into(),
+        site: site.clone(),
+        redirect_port: port,
+        wants_code: port.is_none() && code_prompt,
+        started_at: now_ms(),
+        ended_at: None,
+        message: Some(match port {
+            Some(p) => format!(
+                "approve it in the browser; localhost:{p} is forwarded to {label} until the sign-in ends"
+            ),
+            None if code_prompt => "approve it in the browser, then run `agentferry login-code <code>` with the code the page shows".into(),
+            None => format!("approve it in the browser; paste a code it shows where {label} printed the link"),
+        }),
+    };
+    if let Some(old) = lock(&inner.hosted).replace(HostedLogin {
+        status,
+        follower: remote,
+        stop,
+    }) {
+        old.stop.send_replace(true);
+    }
+    for l in listeners {
+        tokio::spawn(forward_listener(
+            conn.clone(),
+            login_id.clone(),
+            l,
+            stop_rx.clone(),
+        ));
+    }
+    let timeout = ra.timeout;
+    let i2 = inner.clone();
+    let id2 = login_id.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(timeout).await;
+        host_login_end(
+            &i2,
+            &id2,
+            "failed",
+            &format!("timed out after {}", human_secs(timeout.as_secs())),
+            true,
+        );
+    });
+    info!(
+        follower = %label,
+        %harness,
+        site = site.as_deref().unwrap_or("?"),
+        forwarding = ?port,
+        "opened a follower's sign-in page in the browser"
+    );
+    inner.bump();
+    Msg::AuthOpened {
+        login_id,
+        forwarding: port.is_some(),
+    }
+}
+
+fn update_hosted(inner: &Inner, id: &str, f: impl FnOnce(&mut LoginStatus)) {
+    let changed = match lock(&inner.hosted).as_mut() {
+        Some(h) if h.status.id == id && !h.status.is_over() => {
+            f(&mut h.status);
+            true
+        }
+        _ => false,
+    };
+    if changed {
+        inner.bump();
+    }
+}
+
+/// Ends a follower's sign-in served here and closes its localhost listeners. When the source ends it (timeout, cancel),
+/// the follower is told, so its harness's sign-in stops too.
+fn host_login_finish(inner: &Inner, id: &str, state: &str, message: &str) {
+    host_login_end(inner, id, state, message, false)
+}
+
+fn host_login_end(inner: &Inner, id: &str, state: &str, message: &str, tell_follower: bool) {
+    let follower = {
+        let mut guard = lock(&inner.hosted);
+        let Some(h) = guard
+            .as_mut()
+            .filter(|h| h.status.id == id && !h.status.is_over())
+        else {
+            return;
+        };
+        h.status.state = state.into();
+        h.status.ended_at = Some(now_ms());
+        h.status.message = Some(message.into());
+        h.stop.send_replace(true);
+        info!(follower = %h.status.peer, harness = %h.status.harness, state, %message, "a follower's sign-in ended");
+        h.follower
+    };
+    if tell_follower && let Some((_, tx)) = lock(&inner.followers).get(&follower) {
+        let _ = tx.send(Msg::AuthRefused {
+            login_id: id.into(),
+            reason: message.into(),
+        });
+    }
+    inner.bump();
+}
+
+/// Accepts connections to a forwarded callback port until the sign-in ends, and carries each one to the follower.
+async fn forward_listener(
+    conn: Connection,
+    login_id: String,
+    listener: TcpListener,
+    mut stop: watch::Receiver<bool>,
+) {
+    loop {
+        tokio::select! {
+            r = listener.accept() => match r {
+                Ok((tcp, _)) => {
+                    let conn = conn.clone();
+                    let id = login_id.clone();
+                    tokio::spawn(async move {
+                        if let Err(e) = forward_out(conn, id, tcp).await {
+                            debug!(error = %format!("{e:#}"), "forwarding a callback failed");
+                        }
+                    });
+                }
+                Err(e) => {
+                    debug!(error = %e, "callback listener failed");
+                    break;
+                }
+            },
+            _ = stop.wait_for(|s| *s) => break,
+        }
+    }
+}
+
+async fn forward_out(conn: Connection, login_id: String, tcp: TcpStream) -> Result<()> {
+    let (mut send, mut recv) = conn.open_bi().await?;
+    write_msg(&mut send, &Msg::Forward { login_id }).await?;
+    let (mut r, mut w) = tcp.into_split();
+    let up = async {
+        let _ = tokio::io::copy(&mut r, &mut send).await;
+        let _ = send.finish();
+    };
+    let down = async {
+        let _ = tokio::io::copy(&mut recv, &mut w).await;
+        let _ = w.shutdown().await;
+    };
+    tokio::join!(up, down);
     Ok(())
 }
 
@@ -1327,6 +2174,40 @@ mod tests {
             expires_at: exp,
             meta: serde_json::Value::Null,
         }
+    }
+
+    #[test]
+    fn keepalive_runs_near_expiry_at_most_every_ten_minutes() {
+        let margin = 300_000;
+        let ten_min = 600_000;
+        let exp = 10_000_000;
+        // More than twice the margin left: not yet.
+        assert!(!keepalive_due(
+            exp,
+            exp - 2 * margin - 1,
+            margin,
+            None,
+            ten_min
+        ));
+        // Within twice the margin: yes, the first time.
+        assert!(keepalive_due(exp, exp - 2 * margin, margin, None, ten_min));
+        let ran = exp - 2 * margin;
+        // Not again for ten minutes, however close to expiry (or past it).
+        assert!(!keepalive_due(exp, ran + 1, margin, Some(ran), ten_min));
+        assert!(!keepalive_due(
+            exp,
+            ran + ten_min - 1,
+            margin,
+            Some(ran),
+            ten_min
+        ));
+        assert!(keepalive_due(
+            exp,
+            ran + ten_min,
+            margin,
+            Some(ran),
+            ten_min
+        ));
     }
 
     #[test]

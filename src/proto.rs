@@ -13,6 +13,19 @@ pub const ALPN: &[u8] = b"agentferry/1";
 pub const PROTO: u32 = 1;
 /// The largest frame either side accepts.
 pub const MAX_FRAME: usize = 1 << 20;
+/// A capability: the source relays a follower's sign-in page to its browser (and forwards a localhost callback).
+pub const FEATURE_REMOTE_AUTH: &str = "remote_auth";
+
+/// A string that is never shown by `Debug` (a sign-in code typed into a follower's harness).
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Secret(pub String);
+
+impl std::fmt::Debug for Secret {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Secret(..)")
+    }
+}
 
 /// A shareable live credential: the harness's current auth state with every refresh-capable secret removed. `credential` is
 /// harness-specific JSON produced by the adapter's `live()`.
@@ -90,6 +103,51 @@ pub enum Msg {
         /// Per harness, the version of the standing-account set the follower holds.
         #[serde(default)]
         accounts_version: BTreeMap<String, u64>,
+        /// What the follower understands beyond protocol 1 (`remote_auth`). A source answers with `Features` only if this
+        /// is not empty, so a 0.2 follower never sees a message it does not know.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        features: Vec<String>,
+    },
+    /// Source → follower, after a `Hello` that listed features: what the source supports.
+    Features {
+        features: Vec<String>,
+    },
+    /// Follower → source: open this sign-in page in the source's browser. The source forwards the page's localhost
+    /// redirect (if it has one) back to the follower for as long as the sign-in lasts.
+    AuthRequest {
+        login_id: String,
+        harness: String,
+        url: String,
+        /// The follower runs the harness's sign-in and can type a code into it (`agentferry login-code` works); false
+        /// for a page opened from a link, whose code the user pastes where the link was.
+        #[serde(default)]
+        code_prompt: bool,
+    },
+    /// Source → follower: the page is open; `forwarding` says whether its localhost callback is forwarded.
+    AuthOpened {
+        login_id: String,
+        forwarding: bool,
+    },
+    /// Source → follower: the source will not open the page, and why.
+    AuthRefused {
+        login_id: String,
+        reason: String,
+    },
+    /// Source → follower: the code the user copied from the sign-in page, to type into the harness's prompt.
+    AuthCode {
+        login_id: String,
+        code: Secret,
+    },
+    /// Follower → source: the sign-in ended.
+    AuthDone {
+        login_id: String,
+        ok: bool,
+        message: String,
+    },
+    /// Source → follower, first frame of a new stream: what follows is a TCP connection to the sign-in's localhost
+    /// callback port, raw bytes both ways.
+    Forward {
+        login_id: String,
     },
     /// Source → follower: the full set of standing accounts for a harness (an account missing from it is deleted).
     Accounts {
@@ -107,6 +165,9 @@ pub enum Msg {
     },
     /// Either way: the pairing is over. A follower that receives it deletes the credentials it holds.
     Unpair,
+    /// A message from a newer version this one does not know; ignored.
+    #[serde(other)]
+    Unknown,
 }
 
 /// Writes one frame.
@@ -175,6 +236,36 @@ mod tests {
                 label: "vm".into(),
                 last_generation: [("claude".to_string(), 7)].into(),
                 accounts_version: Default::default(),
+                features: vec![FEATURE_REMOTE_AUTH.into()],
+            },
+            Msg::Features {
+                features: vec![FEATURE_REMOTE_AUTH.into()],
+            },
+            Msg::AuthRequest {
+                login_id: "l1".into(),
+                harness: "codex".into(),
+                url: "https://auth.openai.com/oauth/authorize?x=1".into(),
+                code_prompt: true,
+            },
+            Msg::AuthOpened {
+                login_id: "l1".into(),
+                forwarding: true,
+            },
+            Msg::AuthRefused {
+                login_id: "l1".into(),
+                reason: "no".into(),
+            },
+            Msg::AuthCode {
+                login_id: "l1".into(),
+                code: Secret("c".into()),
+            },
+            Msg::AuthDone {
+                login_id: "l1".into(),
+                ok: true,
+                message: "".into(),
+            },
+            Msg::Forward {
+                login_id: "l1".into(),
             },
             Msg::Accounts {
                 harness: "claude".into(),
@@ -223,11 +314,42 @@ mod tests {
 
     #[test]
     fn messages_are_tagged() {
-        let v = serde_json::to_value(&sample()[4]).unwrap();
+        let v = serde_json::to_value(
+            sample()
+                .iter()
+                .find(|m| matches!(m, Msg::Selection(_)))
+                .unwrap(),
+        )
+        .unwrap();
         assert_eq!(v["type"], "selection");
         assert_eq!(v["harness"], "codex");
         let v = serde_json::to_value(Msg::Unpair).unwrap();
         assert_eq!(v, json!({"type": "unpair"}));
+    }
+
+    #[test]
+    fn old_and_new_versions_get_along() {
+        // A 0.2 Hello (no features) still parses, and serializes without the field.
+        let old: Msg = serde_json::from_value(
+            json!({"type": "hello", "proto": 1, "label": "vm", "last_generation": {}, "accounts_version": {}}),
+        )
+        .unwrap();
+        assert!(matches!(&old, Msg::Hello { features, .. } if features.is_empty()));
+        assert!(
+            serde_json::to_value(&old)
+                .unwrap()
+                .get("features")
+                .is_none()
+        );
+        // A message type from a newer version is ignored rather than ending the session.
+        let future: Msg = serde_json::from_value(json!({"type": "something_new", "x": 1})).unwrap();
+        assert_eq!(future, Msg::Unknown);
+        // A sign-in code is never in Debug output.
+        let m = Msg::AuthCode {
+            login_id: "l".into(),
+            code: Secret("THE-CODE".into()),
+        };
+        assert!(!format!("{m:?}").contains("THE-CODE"));
     }
 
     #[tokio::test]

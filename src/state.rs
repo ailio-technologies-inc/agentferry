@@ -30,6 +30,9 @@ pub struct FollowerPeer {
     pub id: EndpointId,
     pub label: String,
     pub paired_at: i64,
+    /// This follower may have its sign-in pages opened here (`agentferry remote-auth allow`).
+    #[serde(default)]
+    pub remote_auth: bool,
 }
 
 /// `peers.json`.
@@ -201,6 +204,7 @@ mod tests {
                 id,
                 label: "vm".into(),
                 paired_at: 1,
+                remote_auth: true,
             }],
         };
         store.save_peers(&peers).unwrap();

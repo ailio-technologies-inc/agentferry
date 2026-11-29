@@ -8,6 +8,7 @@ pub mod daemon;
 pub mod net;
 pub mod proto;
 pub mod pty;
+pub mod remote_auth;
 pub mod service;
 pub mod state;
 pub mod ticket;

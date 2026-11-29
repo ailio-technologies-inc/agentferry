@@ -45,6 +45,31 @@ pub enum Request {
         harness: String,
         timeout_ms: u64,
     },
+    /// Waits until something `status` shows changes (or the timeout), then answers like `status`.
+    WaitStatus {
+        timeout_ms: u64,
+    },
+    /// Follower: sign `harness` in here, with the browser side on the source.
+    Login {
+        harness: String,
+        #[serde(default)]
+        force: bool,
+    },
+    /// Follower: open this sign-in page (a link clicked in a terminal) in the source's browser.
+    LoginUrl {
+        url: String,
+    },
+    /// Either side: stop the sign-in running or served here.
+    LoginCancel,
+    /// Source: relay the code a follower's sign-in page showed.
+    LoginCode {
+        code: String,
+    },
+    /// Source: let a follower have its sign-in pages opened here, or stop it.
+    RemoteAuth {
+        peer: String,
+        allow: bool,
+    },
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -83,6 +108,18 @@ async fn handle(d: &Daemon, req: Request) -> Result<Value> {
         } => {
             let timeout = Duration::from_millis(timeout_ms.min(10_000));
             serde_json::to_value(d.wait_fresh(&harness, timeout).await)?
+        }
+        Request::WaitStatus { timeout_ms } => {
+            d.wait_change(Duration::from_millis(timeout_ms.min(600_000)))
+                .await;
+            serde_json::to_value(d.status())?
+        }
+        Request::Login { harness, force } => serde_json::to_value(d.login(&harness, force).await?)?,
+        Request::LoginUrl { url } => serde_json::to_value(d.login_url(&url).await?)?,
+        Request::LoginCancel => json!({ "cancelled": d.login_cancel()? }),
+        Request::LoginCode { code } => serde_json::to_value(d.login_code(&code)?)?,
+        Request::RemoteAuth { peer, allow } => {
+            json!({ "followers": d.set_remote_auth(&peer, allow)?, "allow": allow })
         }
     })
 }
@@ -126,7 +163,7 @@ pub async fn serve(d: Daemon, listener: UnixListener) {
             while let Ok(Some(line)) = lines.next_line().await {
                 let resp = match serde_json::from_str::<Request>(&line) {
                     Ok(req) => {
-                        // Never log the request itself: AccountAdd carries a token.
+                        // Never log the request itself: AccountAdd carries a token, LoginCode a sign-in code.
                         match handle(&d, req).await {
                             Ok(data) => Response {
                                 ok: true,

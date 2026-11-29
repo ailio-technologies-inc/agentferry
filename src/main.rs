@@ -2,13 +2,18 @@ use agentferry::{
     Config, Daemon,
     control::{self, NotRunning, Request},
     daemon::{AccountSummary, Freshness, Status},
-    pty, service, update,
-    util::{human_until, now_ms},
+    pty,
+    remote_auth::{self, LoginStatus},
+    service, update,
+    util::{human_left, human_until, now_ms},
 };
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
 use serde_json::Value;
-use std::{io::Read, time::Duration};
+use std::{
+    io::{IsTerminal, Read},
+    time::Duration,
+};
 
 /// Keep every machine your coding agents run on signed in, as whatever account your main machine uses, peer to peer.
 #[derive(Parser)]
@@ -42,6 +47,45 @@ enum Cmd {
     Status {
         #[arg(long)]
         json: bool,
+        /// One line for a status bar or the herdr plugin: `<state>\t<label · time left>\t<warning>`, where state is
+        /// ok, offline (the source is not connected), stale, none (harness not ferried) or unpaired.
+        #[arg(long, value_name = "HARNESS", conflicts_with = "json")]
+        badge: Option<String>,
+        /// First wait up to this many seconds for something to change (a credential, a connection, a sign-in).
+        #[arg(long, value_name = "SECS")]
+        wait: Option<u64>,
+    },
+    /// Sign a harness in on this machine (a follower) with the browser on its source: runs `claude auth login` or
+    /// `codex login` here, opens its page on the source, and forwards the callback or relays the code.
+    Login {
+        /// claude or codex.
+        #[arg(default_value = "claude")]
+        harness: String,
+        /// Start it and return; `agentferry status` shows how it goes.
+        #[arg(long)]
+        no_wait: bool,
+        /// Sign in even though this machine follows the harness from its source (which would overwrite it).
+        #[arg(long)]
+        force: bool,
+        /// Open this sign-in page (a link some program here printed) in the source's browser instead.
+        #[arg(long, conflicts_with_all = ["force"])]
+        url: Option<String>,
+        /// Stop the sign-in running here (or, on a source, the one served for a follower).
+        #[arg(long, conflicts_with_all = ["url", "force", "no_wait"])]
+        cancel: bool,
+    },
+    /// On the source: send the code a follower's sign-in page showed to that follower (`-` or nothing: read it from stdin).
+    LoginCode { code: Option<String> },
+    /// On the source: let a follower have its sign-in pages opened here (AGENTFERRY_REMOTE_AUTH=1 allows every follower).
+    RemoteAuth {
+        #[command(subcommand)]
+        cmd: RemoteAuthCmd,
+    },
+    /// Helpers for the herdr plugin (`herdr/`); they read herdr's JSON on stdin.
+    #[command(hide = true)]
+    Herdr {
+        #[command(subcommand)]
+        cmd: HerdrCmd,
     },
     /// End a pairing: a follower (id, id prefix or label) on the source, or the source (`host`, id or label) on a follower.
     Unpair { peer: String },
@@ -100,6 +144,27 @@ enum AccountCmd {
         #[arg(long, default_value = "claude")]
         harness: String,
     },
+}
+
+#[derive(Subcommand)]
+enum RemoteAuthCmd {
+    /// Allow it for a follower (label, id or id prefix).
+    Allow { follower: String },
+    /// Stop allowing it.
+    Deny { follower: String },
+}
+
+#[derive(Subcommand)]
+enum HerdrCmd {
+    /// `herdr agent list` JSON → `<pane id>\t<harness>` per Claude Code or Codex pane.
+    AgentPanes,
+    /// `herdr machine list --json` → `<id>\t<label>\t<ssh target>\t<enabled>\t<selected>` per saved machine.
+    Machines,
+    /// A herdr event or invocation context (`$HERDR_PLUGIN_EVENT_JSON`, else `$HERDR_PLUGIN_CONTEXT_JSON`, else stdin) →
+    /// `<pane id>\t<agent>\t<agent status>`.
+    EventPane,
+    /// Pane text on stdin: exit 0 if it looks like an agent blocked on its sign-in, 1 if not.
+    AuthError,
 }
 
 #[derive(Subcommand)]
@@ -198,6 +263,7 @@ async fn run(cli: Cli) -> Result<()> {
             init_tracing("warn");
             self_update(check, version.as_deref()).await
         }
+        Cmd::Herdr { cmd } => herdr_helper(cmd),
         cmd => {
             init_tracing("warn");
             let cfg = Config::from_env()?;
@@ -341,12 +407,89 @@ async fn client(cfg: Config, cmd: Cmd) -> Result<()> {
             }
             Err(e) => return Err(e),
         },
-        Cmd::Status { json } => {
-            let v = ask(&cfg, Request::Status).await?;
+        Cmd::Status { json, badge, wait } => {
+            let v = match wait {
+                Some(secs) => {
+                    let req = Request::WaitStatus {
+                        timeout_ms: secs.min(600) * 1000,
+                    };
+                    control::request(&cfg.socket(), &req, Duration::from_secs(secs.min(600) + 30))
+                        .await?
+                }
+                None => ask(&cfg, Request::Status).await?,
+            };
             if json {
                 println!("{}", serde_json::to_string_pretty(&v)?);
+            } else if let Some(h) = badge {
+                let (state, token, warning) = badge_for(&serde_json::from_value(v)?, &h);
+                println!("{state}\t{token}\t{warning}");
             } else {
                 print_status(&serde_json::from_value(v)?);
+            }
+        }
+        Cmd::Login {
+            harness,
+            no_wait,
+            force,
+            url,
+            cancel,
+        } => {
+            if cancel {
+                let v = ask(&cfg, Request::LoginCancel).await?;
+                println!(
+                    "stopped the {}",
+                    v["cancelled"].as_str().unwrap_or("sign-in")
+                );
+                return Ok(());
+            }
+            let req = match url {
+                Some(url) => Request::LoginUrl { url },
+                None => Request::Login {
+                    harness: harness.clone(),
+                    force,
+                },
+            };
+            let started: LoginStatus = serde_json::from_value(ask(&cfg, req).await?)?;
+            println!(
+                "{}: signing in on this machine; the sign-in page opens in the browser on {}",
+                started.harness, started.peer
+            );
+            if !no_wait {
+                wait_login(&cfg, &started).await?;
+            }
+        }
+        Cmd::LoginCode { code } => {
+            let code = match code.as_deref() {
+                Some("-") | None => {
+                    if std::io::stdin().is_terminal() {
+                        eprint!("code from the sign-in page: ");
+                    }
+                    let mut line = String::new();
+                    std::io::stdin().read_line(&mut line)?;
+                    line.trim().to_string()
+                }
+                Some(c) => c.trim().to_string(),
+            };
+            let l: LoginStatus =
+                serde_json::from_value(ask(&cfg, Request::LoginCode { code }).await?)?;
+            println!(
+                "sent the code to {}; its {} sign-in finishes there",
+                l.peer, l.harness
+            );
+        }
+        Cmd::RemoteAuth { cmd } => {
+            let (peer, allow) = match cmd {
+                RemoteAuthCmd::Allow { follower } => (follower, true),
+                RemoteAuthCmd::Deny { follower } => (follower, false),
+            };
+            let v = ask(&cfg, Request::RemoteAuth { peer, allow }).await?;
+            let names = v["followers"].as_str().unwrap_or("?");
+            if allow {
+                println!(
+                    "{names} may now open its sign-in pages in this machine's browser (`agentferry login` there)"
+                );
+            } else {
+                println!("{names} may no longer open sign-in pages here");
             }
         }
         Cmd::Unpair { peer } => {
@@ -354,11 +497,165 @@ async fn client(cfg: Config, cmd: Cmd) -> Result<()> {
             println!("unpaired {}", v["removed"].as_str().unwrap_or("?"));
         }
         Cmd::Account { cmd } => account(&cfg, cmd).await?,
-        Cmd::Daemon | Cmd::Service { .. } | Cmd::Hook { .. } | Cmd::Update { .. } => {
+        Cmd::Daemon
+        | Cmd::Service { .. }
+        | Cmd::Hook { .. }
+        | Cmd::Update { .. }
+        | Cmd::Herdr { .. } => {
             unreachable!()
         }
     }
     Ok(())
+}
+
+/// Follows a sign-in until it ends, printing each step.
+async fn wait_login(cfg: &Config, started: &LoginStatus) -> Result<()> {
+    let mut last = None;
+    loop {
+        let v = control::request(
+            &cfg.socket(),
+            &Request::WaitStatus { timeout_ms: 30_000 },
+            Duration::from_secs(60),
+        )
+        .await?;
+        let s: Status = serde_json::from_value(v)?;
+        let Some(l) = s.login.filter(|l| l.id == started.id) else {
+            bail!("the sign-in was replaced by another one");
+        };
+        if l.message != last {
+            if let Some(m) = &l.message {
+                println!("  {m}");
+            }
+            last = l.message.clone();
+        }
+        if l.is_over() {
+            return match l.state.as_str() {
+                "done" => Ok(()),
+                _ => bail!("sign-in {}: {}", l.state, l.message.unwrap_or_default()),
+            };
+        }
+    }
+}
+
+/// `agentferry status --badge`: the state, the token (`label · time left`) and a warning, for one harness.
+fn badge_for(s: &Status, harness: &str) -> (&'static str, String, String) {
+    let Some(h) = s.harnesses.iter().find(|h| h.harness == harness) else {
+        return if s.sources.is_empty() && s.host.is_none() {
+            ("unpaired", String::new(), String::new())
+        } else {
+            ("none", String::new(), String::new())
+        };
+    };
+    let label = h.account_label.as_deref().unwrap_or("-");
+    let token = match h.expires_at {
+        Some(e) => format!("{label} · {}", human_left(e, now_ms())),
+        None if h.credential.as_deref() == Some("none") => format!("{label} · no credential"),
+        None => label.to_string(),
+    };
+    let connected = s.host.as_ref().is_none_or(|h| h.connected);
+    let (state, warning) = match (h.role.as_str(), h.fresh, connected) {
+        ("follower", false, false) => ("stale", "auth stale · source offline"),
+        ("follower", false, true) => ("stale", "auth stale"),
+        ("follower", true, false) => ("offline", "source offline"),
+        ("source", false, _) => ("stale", "auth stale · sign in again"),
+        _ => ("ok", ""),
+    };
+    (state, token, warning.to_string())
+}
+
+fn herdr_helper(cmd: HerdrCmd) -> Result<()> {
+    let stdin = || -> Result<String> {
+        let mut s = String::new();
+        std::io::stdin().read_to_string(&mut s)?;
+        Ok(s)
+    };
+    let json = |text: &str| -> Result<Value> {
+        serde_json::from_str(text).context("herdr's output is not JSON")
+    };
+    match cmd {
+        HerdrCmd::AgentPanes => {
+            let v = json(&stdin()?)?;
+            let agents = v
+                .pointer("/result/agents")
+                .or_else(|| v.get("agents"))
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            for a in agents {
+                let kind = a["agent"].as_str().unwrap_or_default();
+                let harness = match kind {
+                    "claude" | "claude-code" => "claude",
+                    "codex" => "codex",
+                    _ => continue,
+                };
+                if let Some(p) = a["pane_id"].as_str() {
+                    println!("{p}\t{harness}");
+                }
+            }
+        }
+        HerdrCmd::Machines => {
+            let v = json(&stdin()?)?;
+            let list = v
+                .as_array()
+                .or_else(|| v.pointer("/result/machines").and_then(Value::as_array))
+                .or_else(|| v.get("machines").and_then(Value::as_array))
+                .cloned()
+                .unwrap_or_default();
+            for m in list {
+                let f = |k: &str| m[k].as_str().unwrap_or_default().replace('\t', " ");
+                println!(
+                    "{}\t{}\t{}\t{}\t{}",
+                    f("id"),
+                    f("label"),
+                    f("target"),
+                    m["enabled"].as_bool().unwrap_or(true),
+                    m["selected"].as_bool().unwrap_or(false)
+                );
+            }
+        }
+        HerdrCmd::EventPane => {
+            let from_env = ["HERDR_PLUGIN_EVENT_JSON", "HERDR_PLUGIN_CONTEXT_JSON"]
+                .iter()
+                .find_map(|k| std::env::var(k).ok().filter(|t| !t.trim().is_empty()));
+            let text = match from_env {
+                Some(t) => t,
+                None => stdin()?,
+            };
+            let (pane, agent, status) = event_pane(&json(&text)?);
+            println!("{pane}\t{agent}\t{status}");
+        }
+        HerdrCmd::AuthError => {
+            if !remote_auth::looks_like_auth_error(&stdin()?) {
+                std::process::exit(1);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The pane, agent and agent status of a herdr event (`{"event": …, "data": {"pane_id", "agent", "agent_status"}}`) or
+/// of an action's invocation context (`focused_pane_id`, `focused_pane_agent`, `focused_pane_status`).
+fn event_pane(v: &Value) -> (String, String, String) {
+    let get = |keys: &[&str]| keys.iter().find_map(|k| find_key(v, k)).unwrap_or_default();
+    (
+        get(&["pane_id", "focused_pane_id"]),
+        get(&["agent", "focused_pane_agent"]),
+        get(&["agent_status", "focused_pane_status"]),
+    )
+}
+
+/// The first string value under `key` anywhere in `v` (herdr's event payloads nest the pane differently per event).
+fn find_key(v: &Value, key: &str) -> Option<String> {
+    match v {
+        Value::Object(m) => {
+            if let Some(Value::String(s)) = m.get(key) {
+                return Some(s.clone());
+            }
+            m.values().find_map(|x| find_key(x, key))
+        }
+        Value::Array(a) => a.iter().find_map(|x| find_key(x, key)),
+        _ => None,
+    }
 }
 
 fn init_tracing_late() {
@@ -481,14 +778,29 @@ fn print_status(s: &Status) {
             .iter()
             .map(|f| {
                 format!(
-                    "{} ({}, {})",
+                    "{} ({}, {}{})",
                     f.label,
                     short(&f.id),
-                    if f.connected { "connected" } else { "offline" }
+                    if f.connected { "connected" } else { "offline" },
+                    if f.remote_auth && !s.remote_auth {
+                        ", remote sign-in allowed"
+                    } else {
+                        ""
+                    }
                 )
             })
             .collect();
         println!("followers: {}", f.join(", "));
+        println!(
+            "remote sign-in: {}",
+            if s.remote_auth {
+                "on for every follower (AGENTFERRY_REMOTE_AUTH=1)"
+            } else if s.followers.iter().any(|f| f.remote_auth) {
+                "on for the followers marked above"
+            } else {
+                "off (`agentferry remote-auth allow <follower>`, or AGENTFERRY_REMOTE_AUTH=1)"
+            }
+        );
     }
     if let Some(h) = &s.host {
         println!(
@@ -537,6 +849,28 @@ fn print_status(s: &Status) {
             println!("  last update error: {e}");
         }
     }
+    if let Some(k) = &s.keepalive {
+        if k.enabled {
+            let last = match (k.last_run_at, &k.last_result) {
+                (Some(t), Some(r)) => format!("last run {} ({r})", human_until(t, now_ms())),
+                _ => {
+                    "not run yet (it runs when the live token is within twice the margin of expiry)"
+                        .into()
+                }
+            };
+            println!("keepalive: on, {last}");
+        } else {
+            println!(
+                "keepalive: off (AGENTFERRY_HOST_KEEPALIVE=1 runs `claude -p` before the live token expires)"
+            );
+        }
+    }
+    if let Some(l) = &s.login {
+        print_login("sign-in", "via", l);
+    }
+    if let Some(l) = &s.remote_login {
+        print_login("remote sign-in", "for", l);
+    }
     for h in &s.harnesses {
         println!(
             "{:<8} {:<9} {:<32} {}, {}, {} standing",
@@ -547,6 +881,25 @@ fn print_status(s: &Status) {
             expiry(h.expires_at),
             h.standing_accounts
         );
+    }
+}
+
+fn print_login(what: &str, prep: &str, l: &LoginStatus) {
+    let when = match l.ended_at {
+        Some(t) => format!(", ended {}", human_until(t, now_ms())),
+        None => format!(", started {}", human_until(l.started_at, now_ms())),
+    };
+    let site = l
+        .site
+        .as_deref()
+        .map(|s| format!(" ({s})"))
+        .unwrap_or_default();
+    println!(
+        "{what}: {} {prep} {}{site}: {}{when}",
+        l.harness, l.peer, l.state
+    );
+    if let Some(m) = &l.message {
+        println!("  {m}");
     }
 }
 
@@ -565,6 +918,27 @@ async fn session_start(harness: &str, timeout_ms: u64) {
     {
         println!(
             "agentferry: this machine's {harness} credential from its source is stale (the source is unreachable and no standing credential covers the account). Requests may fail with 401 until the source is back."
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn herdr_events_and_contexts() {
+        // As herdr 0.9.5 passes them in HERDR_PLUGIN_EVENT_JSON and HERDR_PLUGIN_CONTEXT_JSON.
+        let ev = json!({"event":"pane_agent_status_changed","data":{"type":"pane_agent_status_changed","pane_id":"w1:p1","workspace_id":"w1","agent_status":"idle","agent":"claude"}});
+        assert_eq!(
+            event_pane(&ev),
+            ("w1:p1".into(), "claude".into(), "idle".into())
+        );
+        let ctx = json!({"correlation_id":"cli:plugin","focused_pane_agent":"codex","focused_pane_id":"w1:p2","focused_pane_status":"idle","workspace_id":"w1"});
+        assert_eq!(
+            event_pane(&ctx),
+            ("w1:p2".into(), "codex".into(), "idle".into())
         );
     }
 }

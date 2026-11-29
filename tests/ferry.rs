@@ -2,131 +2,18 @@
 //! has its own state directory and fake harness files in a temp dir; nothing touches the real ~/.claude, ~/.codex or the
 //! Keychain.
 
+mod common;
+
 use agentferry::{
-    Config, Daemon,
-    config::{ClaudeConfig, CodexConfig, Discovery, Relay},
+    Daemon,
     control::{self, Request},
     daemon::Freshness,
     proto::{ALPN, Msg, PROTO, read_msg, write_msg},
     util::now_ms,
 };
+use common::{Machine, T, eventually, jwt};
 use serde_json::{Value, json};
-use std::{
-    fs,
-    net::SocketAddr,
-    path::{Path, PathBuf},
-    time::Duration,
-};
-
-struct Machine {
-    root: PathBuf,
-    label: String,
-}
-
-impl Machine {
-    fn new(base: &Path, label: &str) -> Machine {
-        let root = base.join(label);
-        fs::create_dir_all(&root).unwrap();
-        Machine {
-            root,
-            label: label.into(),
-        }
-    }
-
-    fn cfg(&self, bind: Option<SocketAddr>) -> Config {
-        Config {
-            home: self.root.join("state"),
-            label: self.label.clone(),
-            relay: Relay::Disabled,
-            discovery: Discovery {
-                mdns: false,
-                dns: false,
-            },
-            bind: Some(bind.unwrap_or_else(|| "127.0.0.1:0".parse().unwrap())),
-            claude: ClaudeConfig {
-                credentials: self.claude_file(),
-                keychain_service: None,
-                settings: self.root.join(".claude.json"),
-                bin: "/bin/false".into(),
-            },
-            codex: CodexConfig {
-                auth: self.codex_file(),
-            },
-            adapters_file: self.root.join("adapters.json"),
-            poll: Duration::from_millis(100),
-            live_margin: Duration::from_secs(2),
-            ping: Duration::from_secs(1),
-            pair_ttl: Duration::from_secs(60),
-            keepalive: false,
-        }
-    }
-
-    fn claude_file(&self) -> PathBuf {
-        self.root.join(".claude/.credentials.json")
-    }
-
-    fn codex_file(&self) -> PathBuf {
-        self.root.join(".codex/auth.json")
-    }
-
-    /// What `/login` (or cswap) would leave on the source.
-    fn sign_in_claude(&self, account: &str, access: &str, expires_at: i64) {
-        fs::create_dir_all(self.claude_file().parent().unwrap()).unwrap();
-        fs::write(
-            self.claude_file(),
-            json!({
-                "claudeAiOauth": {
-                    "accessToken": access,
-                    "refreshToken": format!("FAKE-REFRESH-{account}"),
-                    "refreshTokenExpiresAt": expires_at + 1_000_000,
-                    "expiresAt": expires_at,
-                    "scopes": ["user:inference", "user:profile"],
-                    "subscriptionType": "max",
-                    "accountUuid": account,
-                },
-                "mcpOAuth": { "srv": { "refreshToken": "FAKE-MCP-REFRESH" } }
-            })
-            .to_string(),
-        )
-        .unwrap();
-        fs::write(
-            self.root.join(".claude.json"),
-            json!({"oauthAccount": {"accountUuid": account, "emailAddress": format!("{account}@example.com")}}).to_string(),
-        )
-        .unwrap();
-    }
-
-    fn claude_oauth(&self) -> Option<Value> {
-        let v: Value = serde_json::from_slice(&fs::read(self.claude_file()).ok()?).ok()?;
-        v.get("claudeAiOauth").cloned()
-    }
-
-    fn access_token(&self) -> Option<String> {
-        self.claude_oauth()?
-            .get("accessToken")?
-            .as_str()
-            .map(str::to_string)
-    }
-}
-
-async fn eventually(what: &str, timeout: Duration, mut f: impl FnMut() -> bool) {
-    let deadline = tokio::time::Instant::now() + timeout;
-    while !f() {
-        if tokio::time::Instant::now() > deadline {
-            panic!("timed out waiting for: {what}");
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-}
-
-const T: Duration = Duration::from_secs(15);
-
-fn jwt(claims: Value) -> String {
-    format!(
-        "h.{}.s",
-        data_encoding::BASE64URL_NOPAD.encode(claims.to_string().as_bytes())
-    )
-}
+use std::{fs, time::Duration};
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn ferry_end_to_end() {
@@ -357,6 +244,7 @@ async fn ferry_end_to_end() {
                 label: "stranger".into(),
                 last_generation: Default::default(),
                 accounts_version: Default::default(),
+                features: vec![],
             },
         )
         .await?;
