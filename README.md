@@ -24,7 +24,7 @@ Claude Code, Codex, pi and any harness whose auth is a JSON file. Peer to peer o
 You switch accounts on your laptop (with cswap, `/login`, `codex login`, anything). A small daemon carries that choice to
 your other machines (an agent VM, a build box, a remote dev box), and their running sessions follow it on their next
 request. The refresh token never leaves the laptop, and followers keep working when it is off. agentferry does not manage
-accounts: whatever keeps your main machine signed in stays in charge.
+accounts; whatever signs your main machine in stays in charge.
 
 <table>
 <tr>
@@ -42,18 +42,18 @@ Keychain "Claude Code-credentials"  ── Iroh ──▶   ~/.claude/.credentia
 ## Why not copy the credentials file?
 
 A normal login is an OAuth session whose refresh token rotates on every use. If two machines refresh one session, one of
-them is logged out, and the server may revoke the whole session on refresh-token reuse. So **the refresh token never leaves
-the source**, and a follower gets two other things:
+them is logged out, and the server may revoke the whole session on refresh-token reuse. So the refresh token stays on the
+source, and a follower gets one or both of these:
 
 | | What | Lasts | Used |
 | --- | --- | --- | --- |
-| **Live** | the source's current access token (full scopes) | hours | while the source is up and the token is fresh |
-| **Standing** | one long-lived token per account: `claude setup-token` (no refresh, no rotation), an OpenAI API key for Codex | about a year | when the live token nears expiry and the source is off |
+| Live | the source's current access token (full scopes) | hours | while the source is up and the token is fresh |
+| Standing | one long-lived token per account: `claude setup-token` (no refresh, no rotation), an OpenAI API key for Codex | about a year | when the live token nears expiry and the source is off |
 
-A follower writes the live credential while it is fresh and falls back to the standing credential **of the same account**
+A follower writes the live credential while it is fresh and falls back to the standing credential of the same account
 when the live one nears expiry. An account with no standing credential works only while the source is up.
 
-Claude Code was checked before building: it runs with an access token and no refresh token in its credentials file, a
+We checked Claude Code before building this: it runs with an access token and no refresh token in its credentials file, a
 running session re-reads the file on every request, and an `expiresAt` in the past with no refresh token does not log it
 out.
 
@@ -65,17 +65,17 @@ curl -fsSL https://raw.githubusercontent.com/ailio-technologies-inc/agentferry/m
 cargo install --locked --git https://github.com/ailio-technologies-inc/agentferry   # or: mise run release, then copy target/release/agentferry
 ```
 
-One binary, macOS and Linux. Put it on every machine. The script picks the release build for the machine (Linux x86_64 or
+Install the one binary on every machine. The script picks the release build for the machine (Linux x86_64 or
 aarch64, static musl; macOS Apple silicon or Intel), checks its SHA-256 against the release's `SHA256SUMS` and, if
 `minisign` is installed, `SHA256SUMS`'s signature (without minisign it says so and checks the SHA-256 only), and installs
-`~/.local/bin/agentferry`. `AGENTFERRY_VERSION=0.3.0` pins a version, `AGENTFERRY_INSTALL_DIR` changes the directory. Or
-download an archive from the [releases](https://github.com/ailio-technologies-inc/agentferry/releases) yourself.
+`~/.local/bin/agentferry`. `AGENTFERRY_VERSION=0.3.0` pins a version, `AGENTFERRY_INSTALL_DIR` changes the directory. You
+can also download an archive from the [releases](https://github.com/ailio-technologies-inc/agentferry/releases).
 
 Installed copies update themselves. The daemon checks GitHub releases at start and every 6 hours, verifies the release's
 minisign signature against the public key built into agentferry and the archive's SHA-256, installs only a newer version
 (keeping the previous binary as `agentferry.old`), and restarts through its service. `agentferry update` does the same by
-hand, `agentferry update --check` only looks, and `AGENTFERRY_AUTO_UPDATE=0` turns the daemon's check off. The details,
-and how releases are cut and signed, are in [docs/releases.md](docs/releases.md).
+hand, `agentferry update --check` only looks, and `AGENTFERRY_AUTO_UPDATE=0` turns the daemon's check off. See
+[docs/releases.md](docs/releases.md) for the details and for how releases are cut and signed.
 
 ## Quick start
 
@@ -99,7 +99,7 @@ agentferry follow af1…              # the line `pair` printed
 agentferry status                   # following laptop (…, connected); claude follower you@example.com live, expires in 3h 58m
 ```
 
-From now on, switching accounts on the source switches every follower within seconds. On a Linux box nobody logs in to,
+Switching accounts on the source now switches every follower within seconds. On a Linux box nobody logs in to,
 also run `loginctl enable-linger $USER` so the user service runs without a session.
 
 ## Usage
@@ -129,24 +129,23 @@ Commands other than `daemon`, `service`, `update`, `hook` and `herdr` talk to th
 
 ## How it works
 
-- **One daemon per machine:** `agentferry daemon`, installed as a launchd agent or systemd user unit, holds the Iroh
-  endpoint, the pairings and the state, and runs one adapter per harness. On each machine a harness is either a
-  **source** (this machine is the authority, usually the laptop) or a **follower** (it mirrors a paired source). The CLI
-  and the plugins talk to the daemon over its local socket.
-- **Adapters:** each one knows where its harness keeps its auth, which account that is, what of it may be shared (the
-  state minus every refresh-capable secret), what its standing credential is, and how a follower writes a credential so
-  the harness and its running sessions pick it up.
-- **Following:** a source re-reads its auth every 5 seconds and, on any change, sends each connected follower a Selection:
-  the account, the live credential, and a generation number, so a follower ignores replays and stale ones. The follower writes the harness's
-  own file atomically, 0600. A running session reads it on its next request, which is how a swap follows live.
-- **Fallback:** with the source off, a follower keeps the last selection. When its live token is within 5 minutes of
-  expiry, it writes the standing credential of the same account instead; a fresh live token from the source takes over
-  again.
-- **Pairing:** `pair` prints a ticket (the source's address plus a 128-bit, single-use secret that expires in 10
-  minutes). `follow` presents it once; after that, only the two node ids recognise each other.
-- **Network:** each install has an ed25519 key; its public half is the node id. Connections are QUIC + TLS bound to node
-  ids, ALPN `agentferry/1`. Paths, best first: direct on the LAN (mDNS) or over any interface (so a Tailscale/WireGuard
-  address works inside the tunnel), hole-punched across the internet, then relayed through n0's public relays or your own
+- Each machine runs one daemon, `agentferry daemon`, installed as a launchd agent or systemd user unit. It holds the Iroh
+  endpoint, the pairings and the state, and runs one adapter per harness. On each machine a harness is either a source
+  (this machine is the authority, usually the laptop) or a follower (it mirrors a paired source). The CLI and the
+  plugins talk to the daemon over its local socket.
+- An adapter knows where its harness keeps its auth, which account that is, what of it may be shared (the state minus
+  every refresh-capable secret), what its standing credential is, and how a follower writes a credential so the harness
+  and its running sessions pick it up.
+- A source re-reads its auth every 5 seconds and, on any change, sends each connected follower a Selection: the account,
+  the live credential, and a generation number, so a follower ignores replays and stale ones. The follower writes the
+  harness's own file atomically, 0600. A running session reads it on its next request, so a swap reaches it live.
+- With the source off, a follower keeps the last selection. When its live token is within 5 minutes of expiry, it writes
+  the standing credential of the same account instead; a fresh live token from the source takes over again.
+- `pair` prints a ticket (the source's address plus a 128-bit, single-use secret that expires in 10 minutes). `follow`
+  presents it once; after that, only the two node ids recognise each other.
+- Each install has an ed25519 key; its public half is the node id. Connections are QUIC + TLS bound to node ids, ALPN
+  `agentferry/1`. Paths, best first: direct on the LAN (mDNS) or over any interface (so a Tailscale/WireGuard address
+  works inside the tunnel), hole-punched across the internet, then relayed through n0's public relays or your own
   (`AGENTFERRY_RELAY`). Relays only forward encrypted packets. No ports need opening.
 
 ## Harnesses
@@ -157,8 +156,8 @@ Commands other than `daemon`, `service`, `update`, `hook` and `herdr` talk to th
 | `codex` | `$CODEX_HOME/auth.json` | `tokens.account_id`, label from the id token's e-mail | `auth.json` without `tokens.refresh_token` | an OpenAI API key (`--token -`) | `$CODEX_HOME/auth.json` |
 | file adapters | any JSON file | a JSON pointer | the file minus the pointers you list | a template | the file |
 
-**Codex is experimental:** that a running Codex re-reads `auth.json` per request and works with an empty refresh token has
-not been verified yet, as it was for Claude Code.
+Codex support is experimental. Unlike Claude Code, we have not yet verified that a running Codex re-reads `auth.json` per
+request and works with an empty refresh token.
 
 ### Other harnesses (pi and anything with a JSON auth file)
 
@@ -182,21 +181,21 @@ on both machines, then `agentferry host claude pi` on the source.
 ## Refresh on sync
 
 On by default on a claude source. When a follower syncs, the source's Claude Code refreshes its token, so followers get
-an access token with the longest possible remaining life. Claude Code stays the only refresher: agentferry never reads
+an access token with the longest possible remaining life. Claude Code stays the only refresher; agentferry never reads
 out, uses or sends the refresh token.
 
-- **When:** a follower connects and the token is due: less than `AGENTFERRY_REFRESH_MIN_LEFT` (4h) left, or more than
+- It runs when a follower connects and the token is due: less than `AGENTFERRY_REFRESH_MIN_LEFT` (4h) left, or more than
   half its life used. Also `agentferry refresh [--force]`: on the source it refreshes there; on a follower it asks the
   source and waits for the fresh token. With `AGENTFERRY_HOST_KEEPALIVE=1` the source also refreshes on its own as soon as
   the token is due, and if that fails it falls back to a plain `claude -p` run near expiry.
-- **How:** agentferry rewrites only `claudeAiOauth.expiresAt` in the source's credentials (the Keychain item
-  `Claude Code-credentials`, updated in place through the Security framework, or `~/.claude/.credentials.json`) to an hour ago, keeping every other
-  byte, and runs `claude -p "Reply with OK."`. Claude Code sees an expired token and refreshes it, as it would at expiry.
+- To refresh, agentferry rewrites only `claudeAiOauth.expiresAt` in the source's credentials (the Keychain item
+  `Claude Code-credentials`, updated in place through the Security framework, or `~/.claude/.credentials.json`) to an
+  hour ago, keeping every other byte, and runs `claude -p "Reply with OK."`. Claude Code sees an expired token and refreshes it, as it would at expiry.
   agentferry then checks that the token changed and its expiry moved forward, and publishes it. If Claude Code did not
   refresh, the original expiry is put back, and the failure is logged and shown in `status`. The marked token is never
   sent to followers.
-- **Guard rails:** one refresh at a time; at most one attempt per `AGENTFERRY_REFRESH_COOLDOWN` (30m); never while the
-  token is not due. `--force` skips the last two, never the first.
+- Only one refresh runs at a time. agentferry makes at most one attempt per `AGENTFERRY_REFRESH_COOLDOWN` (30m) and
+  never refreshes a token that is not due. `--force` skips the cooldown and the due check, never the one-at-a-time lock.
 - `agentferry status` shows the setting and the last refresh (when, what started it, the result, the new expiry);
   `status --json` has it under `refresh`. `AGENTFERRY_REFRESH_ON_SYNC=0` on the source stops refreshing for followers
   (connects and their requests); `agentferry refresh` on the source still works. `AGENTFERRY_REFRESH_TIMEOUT` (2m) is how
@@ -204,7 +203,7 @@ out, uses or sends the refresh token.
 
 ## Remote sign-in
 
-Off by default. A follower can sign a harness in **on itself**, with the browser part on its source: useful for a harness
+Off by default. A follower can sign a harness in on itself, with the browser part on its source. Use it for a harness
 the source does not ferry (Codex on a box whose source only hosts Claude, a first sign-in on a fresh VM), or anything that
 needs its own session on that machine.
 
@@ -221,10 +220,10 @@ agentferry login codex          # on the follower; or `agentferry login` for cla
    opens only `https` pages on known sign-in sites (`claude.ai`, `claude.com`, `platform.claude.com`,
    `console.anthropic.com`, `auth.openai.com`, plus `AGENTFERRY_REMOTE_AUTH_HOSTS`).
 3. The callback comes back one of two ways:
-   - **A localhost redirect** (Codex: `redirect_uri=http://localhost:1455/auth/callback`): the source listens on
+   - A localhost redirect (Codex: `redirect_uri=http://localhost:1455/auth/callback`): the source listens on
      127.0.0.1 (and ::1) at that port for as long as the sign-in lasts and carries each connection over a new Iroh stream to
      the follower, which connects to 127.0.0.1 at the port it parsed from its own URL (the source cannot pick another one).
-   - **A code to paste** (Claude's headless flow shows a code on platform.claude.com): run
+   - A code to paste (Claude's headless flow shows a code on platform.claude.com): run
      `agentferry login-code <code>` on the source (or `login-code -` to read it from stdin); the follower types it into the
      harness's prompt. The code is never logged or shown in status.
 4. One sign-in at a time; it ends when the harness exits, on `agentferry login --cancel` (either side), when the follower
@@ -266,7 +265,7 @@ it runs on, on `PATH`, in `~/.local/bin` or set as `AGENTFERRY_BIN` in the plugi
 herdr plugin install ailio-technologies-inc/agentferry/herdr
 ```
 
-- **Auth badges.** On `pane.agent_detected` and `pane.agent_status_changed` the plugin reports a pane token `auth` on
+- Auth badges. On `pane.agent_detected` and `pane.agent_status_changed` the plugin reports a pane token `auth` on
   Claude Code and Codex panes: `you@example.com · 3h 58m`, or `! you@example.com · 4m · auth stale · source offline` with a
   matching state label when the credential is stale or the source is offline (`! agentferry is not running` when the daemon
   is down). A startup hook keeps them current: it long-polls the daemon's control socket (`agentferry status --wait 60`), so
@@ -282,15 +281,15 @@ herdr plugin install ailio-technologies-inc/agentferry/herdr
   ]
   ```
 
-- **Sign-in needed.** When a Claude Code or Codex pane stops (idle, done or blocked) and its recent output looks like a
+- Sign-in notices. When a Claude Code or Codex pane stops (idle, done or blocked) and its recent output looks like a
   sign-in error (`authentication_error`, `Please run /login`, `OAuth token has expired`, …), a herdr notification suggests
   `agentferry login <harness>` (at most once per pane per 10 minutes).
-- **Actions** (`herdr plugin action list --plugin ailio.agentferry`): `status` (a popup with `agentferry status`),
+- Actions (`herdr plugin action list --plugin ailio.agentferry`): `status` (a popup with `agentferry status`),
   `pair-machine` (pick a saved herdr machine, run `agentferry pair` here and `agentferry follow <ticket>` there over SSH to
   the machine's saved target, with `ssh -o BatchMode=yes`; if that fails it prints the exact command to run there; herdr
   itself has no API for a one-off command on a saved machine), `login` (a popup running `agentferry login` for the pane's
   agent), `refresh`, and `open-sign-in`.
-- **Link handler.** Ctrl-click on a Claude or OpenAI sign-in link: on a follower it goes to the source's browser
+- Link handler. Ctrl-click on a Claude or OpenAI sign-in link: on a follower it goes to the source's browser
   (`agentferry login --url`), elsewhere it opens in this machine's browser.
 
 Bind the actions to keys in herdr's config, for example:
@@ -316,31 +315,19 @@ plugins run there), so install the plugin on each machine whose panes should get
 
 ## Herdr app mod
 
-`herdr-app/` is a mod for the Herdr **desktop app** (Homebrew cask `herdr-app`, herdr-core `hc`). The app's mods are a
-different system from the terminal herdr's plugins above; `herdr-app/RESEARCH.md` covers what the app allows. The mod
-adds:
-
-- a **status bar item**: this computer's role and its login's time left (`claude 4h 9m · 1/2 following`), amber or red
-  when this computer or a paired machine needs a look;
-- a **Logins** sidebar section: every Herdr machine with an auth badge per harness, and its Claude Code and Codex agents
-  with the badge of the login they use;
-- a **panel** (palette **agentferry: status**): roles, accounts and time left, update, keepalive and refresh state, and a
-  card per machine with **Pair with this machine** (`agentferry pair` here, `agentferry follow <ticket>` on that machine
-  through herdr-core, no ssh), **Sign in** (`agentferry login` on the machine, with the code box for `login-code` here)
-  and **Refresh now** (`agentferry refresh`, 0.4.0);
-- a **notification** when an agent on any machine stops on a sign-in error, which opens remote sign-in for it;
-- a **link handler**: a sign-in link Cmd-clicked in a follower's terminal opens in its source's browser.
-
-Herdr machines are matched to agentferry peers by node id (each machine's own `status --json`), else by host name. The
-mod is fed by `agentferry status --json --wait` on every machine, so it updates as soon as something changes, without
-polling.
+`herdr-app/` is a mod for the Herdr desktop app (Homebrew cask `herdr-app`, herdr-core `hc`), a different extension
+system from the terminal herdr's plugins above. It adds a status bar item with this computer's role and time left, a
+Logins sidebar section with an auth badge per machine and agent, a panel that can pair a machine, sign it in or refresh
+now, a notification when an agent stops on a sign-in error, and a handler that opens a follower's sign-in links in its
+source's browser.
 
 ```sh
 cd herdr-app && node install.mjs --layout
 ```
 
 Herdr's own layouts are read-only, so `--layout` clones the shown one as `<name>-agentferry` and adds the blocks there.
-See [herdr-app/README.md](herdr-app/README.md) for the settings and the sandbox used to develop it.
+[herdr-app/README.md](herdr-app/README.md) covers what each part shows and does, the settings, and the sandbox used to
+develop it.
 
 ## Configuration
 
@@ -362,29 +349,29 @@ The full table (state directory, discovery, harness paths and binaries, timings,
 
 ## Security model
 
-- **The refresh token never leaves the source.** Live credentials are built from a whitelist of fields; a unit test serializes
+- The refresh token never leaves the source. Live credentials are built from a whitelist of fields; a unit test serializes
   a Selection from credentials holding a refresh token and checks it is absent. Live tokens last hours; standing tokens can be
   revoked on claude.ai (or wherever the provider issues them) and removed with `agentferry account remove`.
-- **Only paired node ids connect.** Anything else is closed without a reply. A stranger is listened to only while a ticket is
+- Only paired node ids connect. Anything else is closed without a reply. A stranger is listened to only while a ticket is
   outstanding, and only to present that ticket's secret: 128 bits, single use, expiring (10 minutes by default). Whoever holds
   an unused ticket can pair, so treat it like a password until it is used.
-- **At rest**: 0600 files in a 0700 state directory (the key, the standing tokens, the last live credential) and the harness's
+- At rest: 0600 files in a 0700 state directory (the key, the standing tokens, the last live credential) and the harness's
   own file, written atomically. The control socket is 0600: anyone who can use it is already this user.
 - Every Selection carries a generation; a follower ignores replays and stale ones.
 - The source logs each follower's connect and disconnect by node id and label. Tokens are never logged or printed.
-- **Remote sign-in** is off unless the source allows it. A follower sends a URL only; the source opens only `https` pages on
+- Remote sign-in is off unless the source allows it. A follower sends a URL only; the source opens only `https` pages on
   known sign-in sites, listens only on loopback, only at the port in that URL, only while that sign-in lasts (at most 10
   minutes), and the follower connects only to the port it parsed itself. A sign-in code is relayed in memory and never
   logged. Anyone who can use a paired follower's control socket can make the source's browser open a sign-in page, which
   is why it is opt-in per follower.
-- **Updates** are verified against a minisign key built into the binary before anything is replaced; see
+- Updates are verified against a minisign key built into the binary before anything is replaced; see
   [docs/releases.md](docs/releases.md) for the key and how to check a download by hand.
 
 ## Limits
 
-- **macOS followers for Claude Code:** a follower writes `~/.claude/.credentials.json`, but Claude Code on macOS reads the
+- macOS followers for Claude Code: a follower writes `~/.claude/.credentials.json`, but Claude Code on macOS reads the
   Keychain. A Mac works as a source; followers should be Linux for now.
-- **Codex** live following is not yet verified against a running Codex (see [Harnesses](#harnesses)).
+- Codex live following is not yet verified against a running Codex (see [Harnesses](#harnesses)).
 - A `claude setup-token` token carries only `user:inference`; that this is enough for every agent use is still to be verified.
 - One source per follower. A follower with no standing credential for the selected account loses access when the live token
   expires and the source is off.
@@ -419,19 +406,23 @@ mise run dev          # the daemon in the foreground, with .env
 mise run check        # fmt, clippy, tests (what CI runs)
 ```
 
-`cargo test` runs the unit tests and four end-to-end suites: `tests/ferry.rs` runs a source and a follower daemon in one
-process over loopback Iroh (relays and discovery disabled) with fake credential files: pair, follow, standing accounts,
-account switch, codex alongside, source down → last selection kept → standing fallback at live expiry, reconnect, a stranger
-refused, unpair → credentials deleted. `tests/remote_auth.rs` runs remote sign-in across two daemons with fake harness
-scripts: refused while off, a codex-like sign-in whose localhost callback is forwarded from the source's port to the
-follower's, a claude-like one whose pasted code is typed into its prompt, one at a time, the source's timeout closing the
-forward, a clicked link, cancel, and taking the permission back. `tests/keepalive.rs` runs a source with a fake `claude`:
-not run with an hour left, run once inside twice the margin, not again over dozens of polls. `tests/refresh.rs` runs refresh
-on sync with a fake `claude` that refreshes only a token marked expired, over a credentials file and a fake `security`
-(the Keychain): a connect-time refresh reaching a follower, a Claude Code that does not refresh leaving the store byte for
-byte as it was, the cooldown and the lock, undoing a refresh a stopped daemon left, and no refresh token in any log line or
-frame on the wire. `tests/cli.rs` runs the real
-binary as a daemon and drives it through the CLI. No test reads the real `~/.claude`, `~/.codex` or the Keychain.
+`cargo test` runs the unit tests and these end-to-end suites. No test reads the real `~/.claude`, `~/.codex` or the
+Keychain.
+
+- `tests/ferry.rs`: a source and a follower daemon in one process over loopback Iroh (relays and discovery disabled) with
+  fake credential files. Pair, follow, standing accounts, account switch, codex alongside, source down → last selection
+  kept → standing fallback at live expiry, reconnect, a stranger refused, unpair → credentials deleted.
+- `tests/remote_auth.rs`: remote sign-in across two daemons with fake harness scripts. Refused while off, a codex-like
+  sign-in whose localhost callback is forwarded from the source's port to the follower's, a claude-like one whose pasted
+  code is typed into its prompt, one at a time, the source's timeout closing the forward, a clicked link, cancel, and
+  taking the permission back.
+- `tests/keepalive.rs`: a source with a fake `claude`. Not run with an hour left, run once inside twice the margin, not
+  again over dozens of polls.
+- `tests/refresh.rs`: refresh on sync with a fake `claude` that refreshes only a token marked expired, over a credentials
+  file and a fake `security` (the Keychain). A connect-time refresh reaching a follower, a Claude Code that does not
+  refresh leaving the store byte for byte as it was, the cooldown and the lock, undoing a refresh a stopped daemon left,
+  and no refresh token in any log line or frame on the wire.
+- `tests/cli.rs`: the real binary as a daemon, driven through the CLI.
 
 Releasing is a tag push; see [docs/releases.md](docs/releases.md). The README's images are SVGs in `docs/assets/`.
 
