@@ -16,6 +16,14 @@
   never left without a way to renew. `status` shows both: the forced refresh, and the fallback `claude -p` keepalive with
   whether it stands in and its last run (`--json`: `keepalive.fallback_active`, `fallback_last_run_at`,
   `fallback_last_result`, `fallback_runs`; `refresh.last.changed_elsewhere`).
+- A mod for the Herdr desktop app (`herdr-app/`, `node herdr-app/install.mjs --layout`). It adds a status bar item with
+  this computer's role and its login's time left, a Logins sidebar section with an auth badge per Herdr machine and per
+  Claude Code or Codex agent, and a panel with roles, accounts, update, keepalive and refresh state. From the panel you
+  can pair a Herdr machine (`agentferry follow` runs there through herdr-core), refresh now (0.4.0), and sign a machine
+  in remotely with the code box for `login-code`. It also posts a notification when an agent on any machine stops on a
+  sign-in error, and adds a sign-in link handler for followers' terminals. Machines are matched to peers by node id. It
+  is fed by `status --json --wait` on every machine. Tests run with `node --test herdr-app/test/*.test.js`, and
+  `herdr-app/dev/sandbox.sh` runs it in a Herdr window and herdr-core of its own.
 
 ## 0.4.0 (2026-11-29)
 

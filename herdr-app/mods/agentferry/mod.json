@@ -1,0 +1,15 @@
+{
+  "place": "none",
+  "title": "agentferry",
+  "overlay": { "kind": "dialog", "width": 720, "height": 0.82 },
+  "palette": [
+    { "title": "agentferry: status", "command": "mod.open", "args": { "name": "agentferry" }, "group": "agentferry", "words": "logins auth accounts claude codex followers source" },
+    { "title": "agentferry: status in a tab", "command": "tab.new", "args": { "name": "agentferry", "mod": "agentferry", "props": { "part": "page" } }, "group": "agentferry", "words": "logins auth" },
+    { "title": "agentferry: pair a machine", "command": "agentferry.pair", "group": "agentferry", "words": "follow ticket machine" },
+    { "title": "agentferry: refresh now", "command": "agentferry.refresh", "group": "agentferry", "words": "token refresh sync" },
+    { "title": "agentferry: sign in on a machine", "command": "agentferry.login", "group": "agentferry", "words": "login remote sign-in" }
+  ],
+  "link_handlers": [
+    { "kind": "url", "pattern": "^https://(claude\\.ai/oauth/|claude\\.com/cai/oauth/|platform\\.claude\\.com/oauth/|console\\.anthropic\\.com/oauth/|auth\\.openai\\.com/)" }
+  ]
+}

@@ -10,6 +10,7 @@ Claude Code, Codex, pi and any harness whose auth is a JSON file. Peer to peer o
   <a href="https://agentferry.ailio.dev">agentferry.ailio.dev</a> ·
   <a href="#claude-code-plugin">Claude Code plugin</a> ·
   <a href="#herdr-plugin">herdr plugin</a> ·
+  <a href="#herdr-app-mod">Herdr app mod</a> ·
   <a href="https://github.com/ailio-technologies-inc/agentferry/releases">Releases</a>
 </p>
 
@@ -312,6 +313,34 @@ Plugin settings go in `$(herdr plugin config-dir ailio.agentferry)/agentferry.en
 `AGENTFERRY_HERDR_WATCH=0` (no background refresh), `AGENTFERRY_HERDR_PAIR_SSH=0` (pair-machine only prints the command).
 Actions and hooks run on the machine whose herdr server owns the pane or workspace (with a saved machine selected, its
 plugins run there), so install the plugin on each machine whose panes should get badges, and run `pair-machine` from Local.
+
+## Herdr app mod
+
+`herdr-app/` is a mod for the Herdr **desktop app** (Homebrew cask `herdr-app`, herdr-core `hc`). The app's mods are a
+different system from the terminal herdr's plugins above; `herdr-app/RESEARCH.md` covers what the app allows. The mod
+adds:
+
+- a **status bar item**: this computer's role and its login's time left (`claude 4h 9m · 1/2 following`), amber or red
+  when this computer or a paired machine needs a look;
+- a **Logins** sidebar section: every Herdr machine with an auth badge per harness, and its Claude Code and Codex agents
+  with the badge of the login they use;
+- a **panel** (palette **agentferry: status**): roles, accounts and time left, update, keepalive and refresh state, and a
+  card per machine with **Pair with this machine** (`agentferry pair` here, `agentferry follow <ticket>` on that machine
+  through herdr-core, no ssh), **Sign in** (`agentferry login` on the machine, with the code box for `login-code` here)
+  and **Refresh now** (`agentferry refresh`, 0.4.0);
+- a **notification** when an agent on any machine stops on a sign-in error, which opens remote sign-in for it;
+- a **link handler**: a sign-in link Cmd-clicked in a follower's terminal opens in its source's browser.
+
+Herdr machines are matched to agentferry peers by node id (each machine's own `status --json`), else by host name. The
+mod is fed by `agentferry status --json --wait` on every machine, so it updates as soon as something changes, without
+polling.
+
+```sh
+cd herdr-app && node install.mjs --layout
+```
+
+Herdr's own layouts are read-only, so `--layout` clones the shown one as `<name>-agentferry` and adds the blocks there.
+See [herdr-app/README.md](herdr-app/README.md) for the settings and the sandbox used to develop it.
 
 ## Configuration
 

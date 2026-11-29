@@ -1,0 +1,21 @@
+{
+  "node_id": "aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111",
+  "label": "studio",
+  "version": "0.4.0",
+  "sources": ["claude"],
+  "host": null,
+  "followers": [
+    { "id": "bbbb2222bbbb2222bbbb2222bbbb2222bbbb2222bbbb2222bbbb2222bbbb2222", "label": "fakebox", "connected": true, "paired_at": 1795930715885, "remote_auth": true },
+    { "id": "cccc3333cccc3333cccc3333cccc3333cccc3333cccc3333cccc3333cccc3333", "label": "old-laptop", "connected": false, "paired_at": 1795930715885, "remote_auth": false }
+  ],
+  "harnesses": [
+    { "harness": "claude", "role": "source", "account_id": "acct-1", "account_label": "you@example.com", "credential": "live",
+      "expires_at": "@+15000", "generation": 7, "standing_accounts": 0, "fresh": true, "time_left_secs": 15000 }
+  ],
+  "update": { "current": "0.4.0", "latest": "0.4.0", "last_check": "@+-600", "last_error": null, "auto_update": true, "channel": "stable", "interval_secs": 21600 },
+  "remote_auth": false,
+  "login": null,
+  "remote_login": null,
+  "refresh": { "on_sync": true, "running": false, "min_left_secs": 7200, "cooldown_secs": 600, "last": { "at": "@+-1200", "trigger": "follower fakebox connected", "ok": true, "message": "refreshed", "expires_at": "@+15000", "previous_expires_at": "@+900", "attempts": 3 } },
+  "keepalive": { "enabled": true, "last_run_at": "@+-3000", "last_result": "ok", "runs": 2 }
+}
