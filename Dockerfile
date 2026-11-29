@@ -15,6 +15,8 @@ RUN touch src/main.rs src/lib.rs && cargo build --release --locked --target "$(u
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /agentferry /agentferry
 ENV AGENTFERRY_HOME=/state
+# A container updates by its image, not in place.
+ENV AGENTFERRY_AUTO_UPDATE=0
 VOLUME ["/state"]
 USER nonroot
 ENTRYPOINT ["/agentferry"]

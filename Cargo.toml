@@ -1,6 +1,6 @@
 [package]
 name = "agentferry"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 description = "Keep every machine your coding agents run on signed in as your main machine's account, peer to peer over Iroh"
 license = "MIT OR Apache-2.0"
@@ -13,17 +13,26 @@ anyhow = "1.0.105"
 clap = { version = "4.6.10", features = ["derive"] }
 data-encoding = "2.11.1"
 dotenvy = "0.15.7"
+flate2 = "1"
 iroh = "1.5.0"
 iroh-mdns-address-lookup = "0.6.1"
+minisign-verify = "0.3.0"
 portable-pty = "0.9.0"
 rand = "0.10.4"
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+semver = "1"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
+sha2 = "0.11"
+tar = "0.4"
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time", "process", "io-util", "fs"] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+webpki-roots = "1"
 
 [dev-dependencies]
+minisign = "0.10.0"
 tempfile = "3.27.0"
 
 [profile.release]

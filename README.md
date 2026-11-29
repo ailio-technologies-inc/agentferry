@@ -36,10 +36,46 @@ session re-reads the file on every request, and an `expiresAt` in the past with 
 ## Install
 
 ```sh
-cargo install --git https://github.com/ailio-technologies-inc/agentferry   # or: mise run release, then copy target/release/agentferry
+curl -fsSL https://raw.githubusercontent.com/ailio-technologies-inc/agentferry/main/install.sh | sh
 ```
 
-One static binary, macOS and Linux. Put it on every machine.
+The script picks the release build for the machine (Linux x86_64 or aarch64, static musl; macOS Apple silicon or Intel),
+checks its SHA-256 against the release's `SHA256SUMS` and, if `minisign` is installed, `SHA256SUMS`'s signature (without
+minisign it says so and checks the SHA-256 only), and installs `~/.local/bin/agentferry`. `AGENTFERRY_VERSION=0.2.0` pins a
+version, `AGENTFERRY_INSTALL_DIR` changes the directory. Or download an archive from the
+[releases](https://github.com/ailio-technologies-inc/agentferry/releases) yourself.
+
+From source, with a current stable Rust:
+
+```sh
+cargo install --locked --git https://github.com/ailio-technologies-inc/agentferry   # or: mise run release, then copy target/release/agentferry
+```
+
+One binary, macOS and Linux. Put it on every machine.
+
+## Updates
+
+Installed copies keep themselves up to date from GitHub releases. The daemon checks at start (after a few seconds) and
+every `AGENTFERRY_UPDATE_INTERVAL` (6 hours, give or take a tenth); `agentferry update` does the same by hand, and
+`agentferry update --check` only says whether there is a newer release.
+
+1. It reads the latest release from the GitHub API (`/releases/latest`; with `AGENTFERRY_UPDATE_CHANNEL=prerelease`, the
+   newest release including prereleases) and picks `agentferry-<target>.tar.gz` for this machine.
+2. It downloads `SHA256SUMS` and `SHA256SUMS.minisig` and checks the signature against the minisign public key built into
+   agentferry, including that the signed trusted comment names this release's tag (so an older release cannot be passed
+   off as a newer one). Then it checks the archive's SHA-256 against `SHA256SUMS`. A release with no signature, a bad
+   signature or a mismatched checksum is refused.
+3. Only a newer version is installed. `agentferry update --version 0.1.0` installs exactly that one, older or not.
+4. It writes the new binary next to the current one, runs its `--version`, keeps the current binary as `agentferry.old`
+   in the same directory, and renames the new one over it. To roll back: `mv agentferry.old agentferry` there.
+5. The daemon then exits with status **75**, and its service starts it again on the new binary: the launchd agent has
+   `KeepAlive`, the systemd unit `Restart=always` (and treats 75 as a clean exit). A daemon running in a terminal re-executes
+   itself instead.
+
+A binary in a directory this user cannot write (installed by root, or by a package manager) is not touched: the daemon
+reports it in its log and in `agentferry status` and carries on. A cargo-installed binary in `~/.cargo/bin` is updated like
+any other. `AGENTFERRY_AUTO_UPDATE=0` turns the daemon's check off. The check sends a generic browser user agent and
+nothing about the machine; `AGENTFERRY_GITHUB_TOKEN` is used only to raise GitHub's rate limit.
 
 ## Quick start
 
@@ -74,14 +110,15 @@ also run `loginctl enable-linger $USER` so the user service runs without a sessi
 | `agentferry host [<harness>…]` / `--none` | be the source for these harnesses (default `claude`); `pair` does `host claude` if this machine is the source for nothing |
 | `agentferry pair [--ttl <secs>]` | print a one-time ticket |
 | `agentferry follow <ticket>` | pair with that source and follow it; `follow` alone shows what this machine follows (or runs the daemon if none is running) |
-| `agentferry status [--json]` | roles, peers and whether they are connected, each harness's account, live or standing, expiry |
+| `agentferry status [--json]` | roles, peers and whether they are connected, each harness's account, live or standing, expiry; the update state |
 | `agentferry unpair <peer>` | on the source: a follower (label, id or id prefix); on a follower: the source (`host`). The follower deletes its credentials |
 | `agentferry account add [--harness claude] [--token -] [--label <l>] [--account <id>]` | register a standing credential on the source: runs `claude setup-token` in a pty and captures the token, or reads one from stdin |
 | `agentferry account list [--json]` / `account remove <id or label>` | the standing credentials (never shown); removing one deletes it on followers |
 | `agentferry service install [--print]` / `service uninstall` | the launchd agent / systemd user unit |
+| `agentferry update [--check] [--version <v>]` | update this binary from the latest release, verified (see Updates) |
 | `agentferry hook session-start` | for the Claude Code plugin |
 
-Commands other than `daemon`, `service` and `hook` talk to the daemon over `$AGENTFERRY_HOME/agentferry.sock` (0600) and exit
+Commands other than `daemon`, `service`, `update` and `hook` talk to the daemon over `$AGENTFERRY_HOME/agentferry.sock` (0600) and exit
 with status 3 if it is not running.
 
 ## Claude Code plugin
@@ -149,6 +186,10 @@ copies the installing shell's `AGENTFERRY_*` settings into the unit.
 | `AGENTFERRY_PING_SECS` | `15` | pings; a peer silent for three is dropped |
 | `AGENTFERRY_PAIR_TTL_SECS` | `600` | ticket lifetime |
 | `AGENTFERRY_HOST_KEEPALIVE` | `0` | source: run a minimal `claude -p` shortly before expiry so Claude Code refreshes (unverified) |
+| `AGENTFERRY_AUTO_UPDATE` | `1` | `0`: the daemon does not check for updates (`agentferry update` still works) |
+| `AGENTFERRY_UPDATE_INTERVAL` | `6h` | how often the daemon checks: `90s`, `30m`, `6h`, `1d`; jittered by a tenth |
+| `AGENTFERRY_UPDATE_CHANNEL` | `stable` | `stable` skips prereleases, `prerelease` takes them too |
+| `AGENTFERRY_GITHUB_TOKEN` | none | only to raise the GitHub API rate limit; not copied into the service unit |
 | `AGENTFERRY_LOG` | `agentferry=info,iroh=warn` | tracing filter |
 
 ## Network
@@ -182,6 +223,23 @@ only forward encrypted packets. No ports need opening.
 - Tickets do not survive a restart of the source's daemon; pair again.
 - Not built yet: `follow --failover` (switch accounts on repeated 429s), an MCP `agentferry_status` tool, a herdr plugin, a pi
   adapter (use a file adapter).
+
+## Releases
+
+Pushing a tag `v<version>` (matching `Cargo.toml`) runs `.github/workflows/release.yml`: it builds the four targets
+(`cargo zigbuild` for the static Linux musl builds, native macOS runners for darwin), archives each as
+`agentferry-<target>.tar.gz`, writes `SHA256SUMS`, signs it with minisign (trusted comment `agentferry <tag> SHA256SUMS`),
+checks the signature against the public key in `src/update.rs`, and publishes the GitHub release. A tag with a `-`
+(`v0.3.0-rc.1`) is published as a prerelease. Run by hand (Actions → release → Run workflow) it only builds.
+
+The signing key's secret half lives in the repository's Actions secrets (`MINISIGN_SECRET_KEY`, `MINISIGN_PASSWORD`) and in
+1Password, never in the repository. The public key, key id `E92253EAE4B70884`:
+
+```
+RWSECLfk6lMi6SK/3wZx91fBlS5s+Kvu9A8AWgOUma/IqtrGoN4EARfp
+```
+
+To check a download by hand: `minisign -Vm SHA256SUMS -P <that key>`, then `sha256sum -c --ignore-missing SHA256SUMS`.
 
 ## Develop
 

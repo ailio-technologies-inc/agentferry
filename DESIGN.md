@@ -197,3 +197,29 @@ Where this document was silent, the build chose the simplest sound option:
 - **Not built yet:** `follow --failover` (429-driven account switching), the MCP tool `agentferry_status`, the herdr plugin,
   a pi adapter. The "still to verify" item above (a setup-token written as the access token, and its narrower scope) is
   still open: it needs a real token, which the build did not use.
+
+## Updates (0.2.0)
+
+- **Releases.** A `v*` tag builds `x86_64`/`aarch64-unknown-linux-musl` (static, `cargo zigbuild`) and
+  `aarch64`/`x86_64-apple-darwin` (macOS runners) into `agentferry-<target>.tar.gz`. The archive name carries no version,
+  so `releases/latest/download/<name>` always works. `SHA256SUMS` is signed with minisign; the trusted comment
+  `agentferry <tag> SHA256SUMS` is part of what is signed and binds the signature to the tag.
+- **Key.** One minisign key, password protected. The secret key and password are GitHub Actions secrets and a 1Password item;
+  the public key is a constant in `src/update.rs` and `install.sh`. Rotating it means a release whose binary carries the new
+  key, signed with the old one.
+- **Verification order.** Signature of `SHA256SUMS` (embedded key, trusted comment = tag), then the archive's SHA-256 against
+  it, then the extracted binary's `--version` must equal the release's version. Anything else is refused and nothing is
+  replaced.
+- **Swap.** The new binary is written to a temp file in the executable's directory (same filesystem, so rename is atomic),
+  the current one is hard-linked (or copied) to `agentferry.old`, and the new one renamed over the executable. A directory
+  the user cannot write is reported and skipped, never an error for the daemon.
+- **Linux target.** Every Linux build updates to the musl build of its architecture, whatever libc it was built for.
+- **Restart.** After a swap the daemon shuts down cleanly and exits 75 when it runs under a service (`AGENTFERRY_SERVICE=1`,
+  which `service install` puts in the unit, or systemd's `INVOCATION_ID`, or launchd's `XPC_SERVICE_NAME=agentferry`);
+  launchd's `KeepAlive` and systemd's `Restart=always` start the new binary. In a terminal it re-execs itself. If
+  `agentferry update` already replaced the binary, the daemon's next check sees the newer version on disk and restarts into
+  it without downloading again.
+- **Check schedule.** 5–60 s after start, then every `AGENTFERRY_UPDATE_INTERVAL` ± 10 %. State (latest known, last check,
+  last error) is kept in `$AGENTFERRY_HOME/update.json` and shown by `status`.
+- **Privacy.** Requests carry a generic browser user agent; `AGENTFERRY_GITHUB_TOKEN` is sent only to the API, and is left
+  out of the service unit.

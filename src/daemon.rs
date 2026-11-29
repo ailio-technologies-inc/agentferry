@@ -108,6 +108,9 @@ pub struct Status {
     pub host: Option<PeerStatus>,
     pub followers: Vec<PeerStatus>,
     pub harnesses: Vec<HarnessStatus>,
+    /// The updater's state, when the daemon runs one.
+    #[serde(default)]
+    pub update: Option<crate::update::UpdateStatus>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -582,6 +585,7 @@ impl Daemon {
                 })
                 .collect(),
             harnesses,
+            update: crate::update::status(),
         }
     }
 

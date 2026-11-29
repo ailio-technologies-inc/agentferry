@@ -52,6 +52,7 @@ pub fn launchd_plist(exe: &Path, env: &[(String, String)], log: &Path) -> String
 {env_xml}  </dict>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>10</integer>
   <key>ProcessType</key><string>Background</string>
   <key>StandardOutPath</key><string>{log}</string>
   <key>StandardErrorPath</key><string>{log}</string>
@@ -79,8 +80,9 @@ pub fn systemd_unit(exe: &Path, env: &[(String, String)]) -> String {
         .map(|(k, v)| format!("Environment={}\n", systemd_quote(&format!("{k}={v}"))))
         .collect();
     format!(
-        "[Unit]\nDescription=agentferry: keep this machine's coding agents signed in\nAfter=network-online.target\nWants=network-online.target\n\n[Service]\nExecStart={} daemon\n{env_lines}Restart=always\nRestartSec=5\n\n[Install]\nWantedBy=default.target\n",
-        systemd_quote(&exe.display().to_string())
+        "[Unit]\nDescription=agentferry: keep this machine's coding agents signed in\nAfter=network-online.target\nWants=network-online.target\n\n[Service]\nExecStart={} daemon\n{env_lines}Restart=always\nRestartForceExitStatus={code}\nSuccessExitStatus={code}\nRestartSec=5\n\n[Install]\nWantedBy=default.target\n",
+        systemd_quote(&exe.display().to_string()),
+        code = crate::update::EXIT_UPDATED,
     )
 }
 
@@ -89,9 +91,16 @@ pub fn systemd_unit(exe: &Path, env: &[(String, String)]) -> String {
 fn service_env() -> Vec<(String, String)> {
     let mut env: Vec<(String, String)> = std::env::vars()
         .filter(|(k, _)| {
-            k.starts_with("AGENTFERRY_") || k == "CODEX_HOME" || k == "PATH" || k == "HOME"
+            (k.starts_with("AGENTFERRY_")
+                && k != "AGENTFERRY_SERVICE"
+                && k != "AGENTFERRY_GITHUB_TOKEN")
+                || k == "CODEX_HOME"
+                || k == "PATH"
+                || k == "HOME"
         })
         .collect();
+    // Tells the daemon a service manager restarts it, so after an update it exits with EXIT_UPDATED.
+    env.push(("AGENTFERRY_SERVICE".into(), "1".into()));
     env.sort();
     env
 }
@@ -198,10 +207,16 @@ mod tests {
         assert!(
             p.contains("<key>AGENTFERRY_HOME</key><string>/home/a b/.config/agentferry</string>")
         );
+        // Restarted whatever its exit status, including EXIT_UPDATED after a self-update.
         assert!(p.contains("<key>KeepAlive</key><true/>"));
         let s = systemd_unit(Path::new("/opt/agent ferry/agentferry"), &env);
         assert!(s.contains("ExecStart=\"/opt/agent ferry/agentferry\" daemon"));
         assert!(s.contains("Environment=\"AGENTFERRY_HOME=/home/a b/.config/agentferry\""));
         assert!(s.contains("WantedBy=default.target"));
+        assert!(s.contains("Restart=always\n"));
+        assert!(s.contains(&format!(
+            "RestartForceExitStatus={}\n",
+            crate::update::EXIT_UPDATED
+        )));
     }
 }

@@ -7,7 +7,7 @@ _.file = ".env"
 
 [tasks.dev]
 description = "Run the daemon in the foreground with .env"
-run = "cargo run -- daemon"
+run = "AGENTFERRY_AUTO_UPDATE=0 cargo run -- daemon"
 
 [tasks.setup]
 description = "Create .env from the example"

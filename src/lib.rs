@@ -11,6 +11,7 @@ pub mod pty;
 pub mod service;
 pub mod state;
 pub mod ticket;
+pub mod update;
 pub mod util;
 
 pub use config::Config;

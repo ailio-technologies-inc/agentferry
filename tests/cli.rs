@@ -28,7 +28,8 @@ fn cmd(root: &Path) -> Command {
         .env("AGENTFERRY_DISCOVERY", "none")
         .env("AGENTFERRY_BIND", "127.0.0.1:0")
         .env("AGENTFERRY_LABEL", "cli-test")
-        .env("AGENTFERRY_POLL_SECS", "1");
+        .env("AGENTFERRY_POLL_SECS", "1")
+        .env("AGENTFERRY_AUTO_UPDATE", "0");
     c
 }
 

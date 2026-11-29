@@ -2,7 +2,7 @@ use agentferry::{
     Config, Daemon,
     control::{self, NotRunning, Request},
     daemon::{AccountSummary, Freshness, Status},
-    pty, service,
+    pty, service, update,
     util::{human_until, now_ms},
 };
 use anyhow::{Context, Result, bail};
@@ -54,6 +54,15 @@ enum Cmd {
     Service {
         #[command(subcommand)]
         cmd: ServiceCmd,
+    },
+    /// Update this binary from the latest GitHub release (signature and checksum verified).
+    Update {
+        /// Only say whether an update is available.
+        #[arg(long)]
+        check: bool,
+        /// Install this version (`0.2.0` or `v0.2.0`), even if it is older than this one.
+        #[arg(long)]
+        version: Option<String>,
     },
     /// Hooks for the Claude Code plugin.
     Hook {
@@ -185,6 +194,10 @@ async fn run(cli: Cli) -> Result<()> {
             Ok(())
         }
         Cmd::Hook { .. } => unreachable!("handled in main"),
+        Cmd::Update { check, version } => {
+            init_tracing("warn");
+            self_update(check, version.as_deref()).await
+        }
         cmd => {
             init_tracing("warn");
             let cfg = Config::from_env()?;
@@ -196,13 +209,75 @@ async fn run(cli: Cli) -> Result<()> {
 async fn run_daemon(cfg: Config) -> Result<()> {
     let listener = control::bind(&cfg.socket()).await?;
     let socket = cfg.socket();
+    let home = cfg.home.clone();
     let d = Daemon::start(cfg).await?;
     tokio::spawn(control::serve(d.clone(), listener));
     let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
-    tokio::select! { _ = tokio::signal::ctrl_c() => {}, _ = term.recv() => {} }
+    let updated = tokio::select! {
+        _ = tokio::signal::ctrl_c() => None,
+        _ = term.recv() => None,
+        v = update::daemon_loop(home) => Some(v),
+    };
     tracing::info!("shutting down");
     d.shutdown().await;
     let _ = std::fs::remove_file(socket);
+    if let Some(v) = updated {
+        restart_into_new_binary(&v);
+    }
+    Ok(())
+}
+
+/// After the updater replaced the binary: under a service manager, exit with `EXIT_UPDATED` so it starts the new binary;
+/// in the foreground, exec it with the same arguments.
+fn restart_into_new_binary(v: &semver::Version) -> ! {
+    if !update::under_service_manager()
+        && let Ok(exe) = update::current_exe()
+    {
+        use std::os::unix::process::CommandExt;
+        tracing::info!(version = %v, "restarting into the new binary");
+        let err = std::process::Command::new(&exe)
+            .args(std::env::args_os().skip(1))
+            .exec();
+        tracing::warn!("exec {}: {err}", exe.display());
+    }
+    tracing::info!(version = %v, code = update::EXIT_UPDATED, "exiting so the service manager starts the new binary");
+    std::process::exit(update::EXIT_UPDATED)
+}
+
+async fn self_update(check: bool, version: Option<&str>) -> Result<()> {
+    let client = update::Client::new(update::Settings::from_env()?)?;
+    let exe = update::current_exe()?;
+    match update::run(&client, &exe, version, check).await? {
+        update::Outcome::UpToDate { latest } => {
+            println!(
+                "agentferry {} is up to date (latest {latest})",
+                update::CURRENT
+            )
+        }
+        update::Outcome::Available { latest } => println!(
+            "agentferry {latest} is available (this is {}); `agentferry update` installs it",
+            update::CURRENT
+        ),
+        update::Outcome::Updated { from, to, exe, old } => {
+            println!(
+                "updated {} from {from} to {to} (signature and checksum verified); the previous binary is {}",
+                exe.display(),
+                old.display()
+            );
+            if let Ok(cfg) = Config::from_env()
+                && ask(&cfg, Request::Status).await.is_ok()
+            {
+                println!(
+                    "the running daemon picks it up at its next update check; to restart it now: {}",
+                    if cfg!(target_os = "macos") {
+                        "launchctl kickstart -k gui/$(id -u)/agentferry"
+                    } else {
+                        "systemctl --user restart agentferry"
+                    }
+                );
+            }
+        }
+    }
     Ok(())
 }
 
@@ -279,7 +354,9 @@ async fn client(cfg: Config, cmd: Cmd) -> Result<()> {
             println!("unpaired {}", v["removed"].as_str().unwrap_or("?"));
         }
         Cmd::Account { cmd } => account(&cfg, cmd).await?,
-        Cmd::Daemon | Cmd::Service { .. } | Cmd::Hook { .. } => unreachable!(),
+        Cmd::Daemon | Cmd::Service { .. } | Cmd::Hook { .. } | Cmd::Update { .. } => {
+            unreachable!()
+        }
     }
     Ok(())
 }
@@ -429,6 +506,33 @@ fn print_status(s: &Status) {
         println!(
             "not paired: `agentferry pair` on the main machine, `agentferry follow <ticket>` here"
         );
+    }
+    if let Some(u) = &s.update {
+        let checked = match u.last_check {
+            Some(t) => format!("checked {}", human_until(t, now_ms())),
+            None => "not checked yet".into(),
+        };
+        let auto = if u.auto_update {
+            format!(
+                "auto-update on ({}, every {})",
+                match u.channel {
+                    Some(update::Channel::Prerelease) => "prerelease",
+                    _ => "stable",
+                },
+                u.interval_secs
+                    .map_or("?".into(), |s| format!("{}h", s as f64 / 3600.0))
+            )
+        } else {
+            "auto-update off".into()
+        };
+        println!(
+            "updates: current {}, latest {}, {checked}, {auto}",
+            u.current,
+            u.latest.as_deref().unwrap_or("unknown"),
+        );
+        if let Some(e) = &u.last_error {
+            println!("  last update error: {e}");
+        }
     }
     for h in &s.harnesses {
         println!(
