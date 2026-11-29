@@ -9,14 +9,14 @@ The two have different extension systems; [RESEARCH.md](RESEARCH.md) sets out wh
 
 ## What it shows
 
-- **Status bar item** (right end of the status bar): the worst login on this computer, for example
+- Status bar item (right end of the status bar): the worst login on this computer, for example
   `claude 4h 9m · 1/2 following`. It adds `· <machine> needs a look` when a paired machine's login is stale or its
   source is offline. The ferry icon turns amber or red to match. Hover for every machine; click to open the panel.
-- **Logins** (a sidebar section under Agents): one row per machine (this computer, then every machine Herdr knows),
+- Logins (a sidebar section under Agents): one row per machine (this computer, then every machine Herdr knows),
   showing its role and an auth badge per harness: time left in green, `offline` in amber, `stale` in red. Under each
   machine are its Claude Code and Codex agents, each with the badge of the login it uses. Click an agent to go to it;
   click a machine to fold its agents. Narrower than 160 px, the section is a column of dots.
-- **Panel** (palette **agentferry: status**, or a click on the item): this machine's role, its accounts with time
+- Panel (palette **agentferry: status**, or a click on the item): this machine's role, its accounts with time
   left, its update state, keepalive and refresh on sync (0.4.0), and any sign-in in progress. Below that is a card per
   machine: how it relates to this computer (follows it, is its source, not paired, paired elsewhere), its logins, and
   its agentferry version, or why it can't say (not installed, with the install command to copy; not running; machine
@@ -35,25 +35,24 @@ The two have different extension systems; [RESEARCH.md](RESEARCH.md) sets out wh
   (`agentferry login-code`). If this computer doesn't allow remote sign-in yet, the card offers **Allow sign-in from it**
   (`agentferry remote-auth allow <follower>`). If the machine follows that harness from here, agentferry refuses;
   **Sign in there anyway** adds `--force`.
-- **Sign-in alerts**: when a Claude Code or Codex agent on any machine stops (blocked, or idle or done after working),
+- Sign-in alerts: when a Claude Code or Codex agent on any machine stops (blocked, or idle or done after working),
   the mod reads the end of its screen (`hc read`). If it shows a sign-in error (`authentication_error`, `Please run
   /login`, an expired OAuth token), you get a notification naming the agent's machine, at most once every 10 minutes
   per terminal. Clicking it opens the panel on that machine with **Sign in** highlighted. For an agent on this
   computer, the panel offers **Sign in here** (`claude auth login` in a new tab) on a source, or **Sign in through the
   source** on a follower.
-- **Sign-in links**: Cmd-click (Ctrl-click) on a Claude or OpenAI sign-in link in a terminal. If the terminal's machine
+- Sign-in links: Cmd-click (Ctrl-click) on a Claude or OpenAI sign-in link in a terminal. If the terminal's machine
   follows a source, the link opens in the source's browser (`agentferry login --url`) and a notification says where.
   Anywhere else Herdr opens it as usual.
 
 Data comes from `agentferry status --json` on each machine, run through herdr-core, then kept current with the daemon's
-long poll (`status --json --wait 50`), which answers as soon as a credential, a connection or a sign-in changes. There is
-no polling beyond that. One copy of the mod does the fetching and watches the agents; the others draw. Time left is
+long poll (`status --json --wait 50`), which answers as soon as a credential, a connection or a sign-in changes, and polls nothing else. One copy of the mod does the fetching and watches the agents; the others draw. Time left is
 counted on this computer from the daemon's `time_left_secs`, so a remote machine's clock skew doesn't matter.
 
 ### Herdr machines and agentferry peers
 
-A Herdr machine (`hc machine ls`) is matched to an agentferry peer by **node id**: the mod runs `agentferry status
---json` on that machine and looks for that `node_id` among this computer's followers and its source. Renames and
+A Herdr machine (`hc machine ls`) is matched to an agentferry peer by node id: the mod runs `agentferry status
+--json` on that machine and looks for that `node_id` among this computer's followers and its source, so renames and
 mismatched labels don't matter. For example, Herdr's `macbook` has the host `bake`, and its own agentferry label is
 `macbook-compute`. If the machine can't be asked (agentferry missing, not running, machine offline), a peer whose label
 matches the machine's host, its Herdr name or its ssh target is used instead. The comparison ignores case and the
@@ -127,5 +126,5 @@ one, so `install.mjs --watch` copies.
 ## Listing it on herdr.dev
 
 herdr.dev/mods lists public repos with the GitHub topic `herdr-mod`, and lists one per folder with a `RECIPE.md` and a
-`preview.png` (this folder has both). To list it, add the topic `herdr-mod` to the agentferry repository. That is a
-repository setting for its owners. It shows up within the hour.
+`preview.png` (this folder has both). To list it, a repository owner adds the topic `herdr-mod` to the agentferry
+repository; it shows up within the hour.

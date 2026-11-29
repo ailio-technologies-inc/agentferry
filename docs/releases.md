@@ -2,9 +2,9 @@
 
 ## How an installed copy updates itself
 
-Installed copies keep themselves up to date from GitHub releases. The daemon checks at start (after a few seconds) and
-every `AGENTFERRY_UPDATE_INTERVAL` (6 hours, give or take a tenth); `agentferry update` does the same by hand, and
-`agentferry update --check` only says whether there is a newer release.
+The daemon checks GitHub releases at start (after a few seconds) and every `AGENTFERRY_UPDATE_INTERVAL` (6 hours, give
+or take a tenth); `agentferry update` does the same by hand, and `agentferry update --check` only says whether there is a
+newer release.
 
 1. It reads the latest release from the GitHub API (`/releases/latest`; with `AGENTFERRY_UPDATE_CHANNEL=prerelease`, the
    newest release including prereleases) and picks `agentferry-<target>.tar.gz` for this machine.
@@ -15,7 +15,7 @@ every `AGENTFERRY_UPDATE_INTERVAL` (6 hours, give or take a tenth); `agentferry 
 3. Only a newer version is installed. `agentferry update --version 0.1.0` installs exactly that one, older or not.
 4. It writes the new binary next to the current one, runs its `--version`, keeps the current binary as `agentferry.old`
    in the same directory, and renames the new one over it. To roll back: `mv agentferry.old agentferry` there.
-5. The daemon then exits with status **75**, and its service starts it again on the new binary: the launchd agent has
+5. The daemon then exits with status 75, and its service starts it again on the new binary: the launchd agent has
    `KeepAlive`, the systemd unit `Restart=always` (and treats 75 as a clean exit). A daemon running in a terminal re-executes
    itself instead.
 
