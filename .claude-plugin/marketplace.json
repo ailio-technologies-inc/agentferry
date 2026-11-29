@@ -1,0 +1,11 @@
+{
+  "name": "agentferry",
+  "owner": { "name": "Ailio Technologies Inc." },
+  "plugins": [
+    {
+      "name": "agentferry",
+      "source": "./plugin",
+      "description": "Keep this machine's Claude Code signed in as your main machine's account, peer to peer"
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume|clear",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v agentferry >/dev/null 2>&1 && agentferry hook session-start || true",
+            "timeout": 8
+          }
+        ]
+      }
+    ]
+  }
+}
