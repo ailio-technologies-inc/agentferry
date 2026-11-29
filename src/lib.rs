@@ -3,10 +3,15 @@
 
 pub mod adapter;
 pub mod config;
+pub mod control;
+pub mod daemon;
 pub mod net;
 pub mod proto;
+pub mod pty;
+pub mod service;
 pub mod state;
 pub mod ticket;
 pub mod util;
 
 pub use config::Config;
+pub use daemon::Daemon;
