@@ -1,0 +1,140 @@
+# agentferry: design
+
+Keep every machine your agents run on signed in, to Claude Code, Codex, pi or any other agent harness, as whatever account your
+main machine uses, peer to peer, and keep them working when the main machine is off.
+
+You switch accounts on your laptop (with cswap, `/login`, `codex login`, or anything else). A small daemon, `agentferry daemon`,
+carries that choice to your other machines (an agent VM, a build box, a herdr remote), and their running sessions follow it on
+their next request. It does not manage accounts itself: whatever keeps your main instance authenticated stays in charge.
+
+## The daemon and harness adapters
+
+One long-running daemon per machine (`agentferry daemon`, installed as a launchd or systemd user service) holds the Iroh endpoint,
+the pairings and the state, and runs a **harness adapter** per harness it is configured for. The CLI and the plugins talk to the
+daemon over a local socket (`$AGENTFERRY_HOME/agentferry.sock`, 0600); with no daemon running, CLI commands that need one say so.
+
+On a machine, each harness is either a **source** (this machine's harness is the authority; usually the laptop) or a **follower**
+(this machine mirrors a paired source for that harness), or not configured. One daemon may be the source for one harness and a
+follower for another.
+
+An adapter answers five questions for its harness:
+
+| | |
+|---|---|
+| `read()` | Where the harness keeps its auth, and its current state (file, Keychain item, …) |
+| `account()` | Which account that state is (a stable id and a label) |
+| `live()` | The shareable live credential: the state with every refresh-capable secret removed |
+| `standing()` | What a long-lived, non-rotating credential is for this harness (a setup-token, an API key), and how to obtain one |
+| `write()` | How a follower applies a live or standing credential so the harness and its running sessions pick it up |
+
+Built in:
+- **claude**: Keychain `Claude Code-credentials` on macOS, `~/.claude/.credentials.json` on Linux; account = `accountUuid`; live =
+  `claudeAiOauth` without `refreshToken`, `refreshTokenExpiresAt`, `mcpOAuth`; standing = `claude setup-token`; write = the
+  credentials file, atomically (established below).
+- **codex**: `~/.codex/auth.json` (`$CODEX_HOME`); the ChatGPT login's tokens rotate like Claude's, so live = the access/id tokens
+  without the refresh token; standing = an OpenAI API key (codex's API-key auth mode). The build must verify, as was done for
+  Claude, that a running Codex re-reads the file and works without a refresh token.
+- **pi** and others: added as adapters once their auth storage is checked the same way.
+- **file** (generic, from config): any harness whose auth is a JSON file: a path, a JSON pointer to the account id, the pointers to
+  strip from the live credential (the refresh token and anything else that must not leave the source), and how to write a standing
+  credential. This is how "anything" is covered without code.
+
+Everything below describes the claude adapter concretely; the other adapters follow the same shape.
+
+## What was established before building (2026-11-29, on a Linux VM, Claude Code 2.1.326)
+
+1. Claude Code runs with a `~/.claude/.credentials.json` that holds an access token and no refresh token.
+2. A running session reads the credentials file per request: rewrite it and the same process uses the new token on its next
+   request (valid → bogus → valid in one `claude -p --input-format stream-json` session: ok, 401, ok). So a swap follows live.
+3. An `expiresAt` in the past with no refresh token does not log the session out; the token is used until the server rejects it.
+
+Still to verify (the build's first task): a `claude setup-token` token written into the credentials file as the access token
+behaves the same, and its narrower scope (`user:inference`) does not break agent use.
+
+## Why two kinds of credential
+
+A normal login is an OAuth session whose refresh token rotates on every use. If two machines refresh one session, one is logged
+out, and an OAuth server may revoke the whole session on refresh-token reuse. So **the refresh token never leaves the host**.
+
+- **Live credential**: the host's current access token (full scopes), pushed while the host is up. Lasts hours.
+- **Standing credential**: one `claude setup-token` token per account (about a year, no refresh, no rotation), registered once on
+  the host and sent to followers. Lets a follower keep working, as the selected account, with the host off.
+
+A follower writes the live credential while it is fresh, and falls back to the standing credential of the same account when the
+live one nears expiry or the host is unreachable. An account with no standing credential works only while the host is up.
+
+## Roles
+
+**Host** (the main machine): `agentferry host`.
+- Watches the main Claude Code's credentials: on macOS the Keychain item `Claude Code-credentials` (generic password, JSON), on
+  Linux `~/.claude/.credentials.json` (`AGENTFERRY_CLAUDE_CREDENTIALS` overrides). The current account is `claudeAiOauth.accountUuid`;
+  the label comes from `~/.claude.json` `oauthAccount.emailAddress` when present.
+- On any change, and before the live token expires, publishes to every connected follower:
+  `Selection { generation, account_uuid, label, live: Option<{ access_token, expires_at, scopes, subscription_type, rate_limit_tier,
+  organization_uuid }> }`. `refreshToken`, `refreshTokenExpiresAt` and `mcpOAuth` are never read into a message.
+- Holds the standing credentials (`account add|list|remove`) and sends followers the set (`Accounts { version, accounts: [{
+  account_uuid, label, token }] }`) when it changes or a follower reconnects with an older version. Removing an account tells
+  followers to delete it.
+- Freshness while idle: the host does not refresh tokens itself by default. Optional `AGENTFERRY_HOST_KEEPALIVE=1` nudges the local
+  Claude Code to refresh shortly before expiry (a minimal `claude -p` run), so Claude Code stays the only refresher.
+
+**Follower** (any other machine): `agentferry follow <ticket>` once, then `agentferry follow` (or the service) keeps it connected.
+- Stores the host's identity and the standing credentials under its state dir (0600).
+- Applies each Selection: writes `~/.claude/.credentials.json` atomically (temp file + rename, 0600), live credential if fresh,
+  else the standing one for that account (`expiresAt` set from the token's known lifetime), else leaves the file and reports.
+- Ignores any message whose generation is not newer than the last applied.
+- With the host unreachable: keeps the last selection; switches live → standing as the live token nears expiry. Optional
+  `--failover`: on repeated 429s for the selected account, move to another standing account (like `cswap auto`).
+
+## Transport: Iroh
+
+Not tied to Tailscale or WireGuard, but uses them as a network path when present.
+
+- Each install has an ed25519 secret key (its Iroh node id). Connections are QUIC + TLS bound to node ids, ALPN `agentferry/1`.
+- Paths, best first: direct (LAN via mDNS local discovery; any interface address, so a tailnet `100.x` address works inside the
+  WireGuard tunnel), hole-punched across the internet, relayed. `AGENTFERRY_RELAY` = `n0` (default public relays) | `disabled` |
+  `<url>` (self-hosted iroh-relay). `AGENTFERRY_DISCOVERY` = comma list of `mdns`, `dns` (n0's), `none`.
+- Protocol: one bidirectional stream per follower connection, length-prefixed JSON messages, every message tagged with its
+  harness (`claude`, `codex`, …) so one pairing carries all of them. Follower → `Hello { proto: 1,
+  last_generation, accounts_version }`; host → current `Accounts` (if newer) and `Selection`, then each change; pings both ways.
+- The host accepts only node ids on its paired list; everything else is closed without a reply.
+
+## Pairing
+
+`agentferry pair` on the host prints a ticket: base32 of `{ host node addr (id, relay url, direct addresses), one-time secret,
+expiry (default 10 min) }`. `agentferry follow <ticket>` connects, presents the secret, and on success both sides record each
+other's node id. The secret is single use. `agentferry unpair <peer>` on the host removes a follower (and tells it to delete its
+credentials if connected); on a follower it forgets the host.
+
+## Surfaces
+
+**CLI** (one static binary): `daemon` (runs everything; `service install` sets it up), `host`, `pair`, `follow [<ticket>]`, `status [--json]`, `unpair <peer>`, `account add [--token -]
+[--label]`, `account list`, `account remove`, `service install|uninstall` (launchd on macOS, systemd user unit on Linux),
+`hook session-start` (for the plugin). `account add` without `--token` runs `claude setup-token` in a pty and captures the token
+(the user approves in a browser, as Claude Code itself does); with `--token -` it reads one from stdin.
+
+**Claude Code plugin** (`plugin/`): `/agentferry` slash command (pair, follow, status, account …) calling the CLI; a `SessionStart`
+hook (`agentferry hook session-start`: if this machine follows a host and its credentials are stale, wait up to a few seconds for a
+fresh Selection, never block longer); later an MCP tool `agentferry_status` so an agent can explain where its auth comes from.
+
+**herdr plugin** (later): a machine action "follow my auth" and an `auth: <label>, <time left>` sidebar token.
+
+## Configuration
+
+Environment variables, with a `.env` in the working directory read first; `.env.example` lists them all. State in
+`$AGENTFERRY_HOME` (default `~/.config/agentferry`): `key` (0600), `peers.json`, `accounts.json` (0600), `state.json`.
+
+## Security
+
+- The refresh token never leaves the host. Live tokens are hours long; standing tokens can be revoked on claude.ai.
+- Only paired node ids connect; pairing secrets are single use and expire.
+- Credentials at rest are 0600 files in the state dir and Claude Code's own file.
+- Every message carries a generation; replays and stale messages are ignored.
+- The host logs each follower connect and disconnect by node id and label.
+
+## Tests
+
+Unit: credentials parse and atomic write (live vs standing, field passthrough, refresh token never serialized), ticket round
+trip and expiry, protocol framing, generation ordering. Integration (in process, relays disabled, loopback): pair, follow, add an
+account, switch the host's account → the follower's file changes; host stops → follower keeps working and falls back to the
+standing credential at live expiry; unpair → follower deletes credentials; a stranger's node id is refused.
