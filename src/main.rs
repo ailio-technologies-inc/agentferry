@@ -121,7 +121,7 @@ enum Cmd {
         #[arg(long)]
         version: Option<String>,
     },
-    /// Hooks for the Claude Code plugin.
+    /// Hooks for the coding-agent plugins.
     Hook {
         #[command(subcommand)]
         cmd: HookCmd,
@@ -194,8 +194,8 @@ enum ServiceCmd {
 
 #[derive(Subcommand)]
 enum HookCmd {
-    /// Claude Code SessionStart: if this machine follows a source and its credential is stale, wait up to a few seconds for a
-    /// fresh one. Never fails, never blocks longer than ~5s.
+    /// Coding-agent session start: if this machine follows a source and its credential is stale, wait up to a few seconds
+    /// for a fresh one. Never fails, never blocks longer than ~5s.
     SessionStart {
         #[arg(long, default_value = "claude")]
         harness: String,

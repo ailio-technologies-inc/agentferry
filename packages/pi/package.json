@@ -1,0 +1,25 @@
+{
+  "name": "@ailio/agentferry-pi",
+  "version": "0.4.1",
+  "private": true,
+  "description": "Keep pi signed in as your main machine's account with AgentFerry",
+  "license": "MIT OR Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ailio-technologies-inc/agentferry.git",
+    "directory": "packages/pi"
+  },
+  "keywords": ["pi-package", "agentferry", "authentication"],
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "test": "node --experimental-strip-types --test test/*.test.ts"
+  },
+  "pi": {
+    "extensions": ["./index.ts"],
+    "changelogPath": ""
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*"
+  }
+}

@@ -245,6 +245,22 @@ fn plugin_manifests_are_valid() {
     assert!(command.contains("login"));
     assert!(command.contains("agentferry refresh"));
 
+    // The repository root and its pi workspace are installable pi packages, with versions tied to the crate.
+    for path in ["package.json", "packages/pi/package.json"] {
+        let pi = read(path);
+        assert_eq!(pi["version"], env!("CARGO_PKG_VERSION"), "{path}");
+        assert_eq!(
+            pi["peerDependencies"]["@earendil-works/pi-coding-agent"],
+            "*"
+        );
+        let extension = pi["pi"]["extensions"][0].as_str().unwrap();
+        let package_root = root.join(path).parent().unwrap().to_path_buf();
+        assert!(
+            package_root.join(extension).is_file(),
+            "{path}: {extension}"
+        );
+    }
+
     // The herdr plugin: its version tracks the crate, and every script a command names exists.
     let herdr = std::fs::read_to_string(root.join("herdr/herdr-plugin.toml")).unwrap();
     assert!(

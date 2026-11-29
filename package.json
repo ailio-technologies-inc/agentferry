@@ -1,0 +1,30 @@
+{
+  "name": "agentferry",
+  "version": "0.4.1",
+  "private": true,
+  "description": "AgentFerry's daemon, coding-agent integrations and website",
+  "license": "MIT OR Apache-2.0",
+  "repository": "https://github.com/ailio-technologies-inc/agentferry",
+  "keywords": ["pi-package", "agentferry"],
+  "type": "module",
+  "workspaces": ["packages/*", "herdr-app"],
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "test": "npm run test --workspaces --if-present",
+    "test:pi": "npm run test --workspace @ailio/agentferry-pi",
+    "test:herdr-app": "npm run test --workspace agentferry-herdr-app",
+    "typecheck": "tsc --noEmit -p packages/pi/tsconfig.json"
+  },
+  "pi": {
+    "extensions": ["./packages/pi/index.ts"],
+    "changelogPath": "./CHANGELOG.md"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-coding-agent": "1.6.0",
+    "@types/node": "24.10.1",
+    "typescript": "5.9.3"
+  }
+}

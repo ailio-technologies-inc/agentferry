@@ -9,6 +9,7 @@ Claude Code, Codex, pi and any harness whose auth is a JSON file. Peer to peer o
   <a href="#install"><strong>Install</strong></a> ·
   <a href="https://agentferry.ailio.dev">agentferry.ailio.dev</a> ·
   <a href="#claude-code-plugin">Claude Code plugin</a> ·
+  <a href="#pi-plugin">pi plugin</a> ·
   <a href="#herdr-plugin">herdr plugin</a> ·
   <a href="#herdr-app-mod">Herdr app mod</a> ·
   <a href="https://github.com/ailio-technologies-inc/agentferry/releases">Releases</a>
@@ -121,7 +122,7 @@ also run `loginctl enable-linger $USER` so the user service runs without a sessi
 | `agentferry account list [--json]` / `account remove <id or label>` | The standing credentials (never shown); removing one deletes it on followers |
 | `agentferry service install [--print]` / `service uninstall` | The launchd agent / systemd user unit |
 | `agentferry update [--check] [--version <v>]` | Update this binary from the latest release, verified (see [docs/releases.md](docs/releases.md)) |
-| `agentferry hook session-start` | For the Claude Code plugin |
+| `agentferry hook session-start [--harness <name>]` | For the coding-agent plugins |
 | `agentferry herdr …` | Helpers for the herdr plugin (hidden) |
 
 Commands other than `daemon`, `service`, `update`, `hook` and `herdr` talk to the daemon over
@@ -256,6 +257,28 @@ Or try it for one session with `claude --plugin-dir ./plugin`.
   waits up to 4 seconds for a fresh one. It never blocks longer than about 5 seconds, never fails the session, and says
   something (one line of context) only if the credential is still stale.
 
+## pi plugin
+
+The repository root is a [pi package](https://pi.dev) (pi 1.6 or newer; it needs the `agentferry` binary on `PATH`, or
+its full path in `AGENTFERRY_BIN`). Install it with:
+
+```sh
+pi install git:github.com/ailio-technologies-inc/agentferry
+```
+
+For a checkout, `pi install ./packages/pi` loads only this workspace and `pi -e ./packages/pi` tries it for one invocation.
+The plugin uses the [file adapter named `pi`](#other-harnesses-pi-and-anything-with-a-json-auth-file); configure that on
+the source and follower first.
+
+- `/agentferry` defaults to `status`; it also covers `refresh`, `pair`, `follow`, `login`, `login-code`, `remote-auth`,
+  `account list`/`remove`, `unpair` and `host`. Arguments are passed directly to the binary, without a shell. Login adds
+  `--no-wait` and then shows status. Remote sign-in supports Claude Code and Codex, not pi itself; interactive
+  `account add` stays in your terminal.
+- At session start it runs `agentferry hook session-start --harness pi`. It waits up to 4 seconds for a stale credential
+  and warns if it remains stale; a missing binary, stopped daemon or missing adapter stays silent, and startup never fails.
+
+See [packages/pi/README.md](packages/pi/README.md) for the full command list and development commands.
+
 ## herdr plugin
 
 `herdr/` is a [herdr](https://herdr.dev) plugin (herdr 0.9.5 or newer; it needs the `agentferry` binary on each machine
@@ -389,6 +412,7 @@ The full table (state directory, discovery, harness paths and binaries, timings,
 | `src/adapter/` | The harness adapters: `claude`, `codex` and the generic `file` adapter |
 | `tests/` | The end-to-end suites (see below) |
 | `plugin/`, `.claude-plugin/` | The Claude Code plugin and the marketplace entry that points at it |
+| `packages/pi/`, root `package.json` | The pi extension, packaged at both the workspace and repository root |
 | `herdr/` | The herdr plugin |
 | `site/` | The landing page at [agentferry.ailio.dev](https://agentferry.ailio.dev), deployed to Cloudflare Pages from Actions |
 | `docs/` | [Configuration](docs/configuration.md), [updates and releases](docs/releases.md), and the README's images |
@@ -400,13 +424,16 @@ The full table (state directory, discovery, harness paths and binaries, timings,
 With [mise](https://mise.jdx.dev):
 
 ```sh
-mise install          # the Rust toolchain
+mise install          # the Rust and Node toolchains
+npm install           # development-only TypeScript and Node/pi types
 mise run setup        # .env from .env.example
 mise run dev          # the daemon in the foreground, with .env
-mise run check        # fmt, clippy, tests (what CI runs)
+mise run check        # Rust and TypeScript lint, all Rust and npm workspace tests (what CI runs)
+mise run pi:test      # just the pi extension's tests
 ```
 
-`cargo test` runs the unit tests and these end-to-end suites. No test reads the real `~/.claude`, `~/.codex` or the
+The root npm workspace includes `packages/*` and `herdr-app`; `npm test` runs every workspace's tests. `cargo test` runs
+the unit tests and these end-to-end suites. No test reads the real `~/.claude`, `~/.codex` or the
 Keychain.
 
 - `tests/ferry.rs`: a source and a follower daemon in one process over loopback Iroh (relays and discovery disabled) with

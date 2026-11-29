@@ -1,6 +1,7 @@
 # mise (https://mise.jdx.dev): `mise install` sets up the toolchain, `mise run <task>` runs the tasks below (`mise tasks` lists them).
 [tools]
 rust = { version = "1.96", components = "clippy,rustfmt" }
+node = "24"
 
 [env]
 _.file = ".env"
@@ -14,12 +15,16 @@ description = "Create .env from the example"
 run = "test -f .env || cp .env.example .env"
 
 [tasks.test]
-description = "Unit tests and the in-process two-daemon end-to-end tests"
-run = "cargo test"
+description = "Rust tests and all npm workspace tests"
+run = ["cargo test", "npm test"]
+
+[tasks."pi:test"]
+description = "Test the pi extension without starting an agent"
+run = "npm run test:pi"
 
 [tasks.lint]
-description = "fmt check and clippy, warnings as errors"
-run = ["cargo fmt --check", "cargo clippy --all-targets -- -D warnings"]
+description = "Rust fmt/clippy and strict TypeScript checks, warnings as errors"
+run = ["cargo fmt --check", "cargo clippy --all-targets -- -D warnings", "npm run typecheck"]
 
 [tasks.fmt]
 run = "cargo fmt"
