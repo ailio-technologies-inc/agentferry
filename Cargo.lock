@@ -60,10 +60,11 @@ dependencies = [
 
 [[package]]
 name = "agentferry"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "anyhow",
  "clap",
+ "core-foundation",
  "data-encoding",
  "dotenvy",
  "flate2",
@@ -75,6 +76,7 @@ dependencies = [
  "rand",
  "reqwest",
  "rustls",
+ "security-framework",
  "semver",
  "serde",
  "serde_json",

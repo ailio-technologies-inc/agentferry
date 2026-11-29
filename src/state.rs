@@ -123,6 +123,9 @@ pub struct RefreshRecord {
     /// Attempts recorded in this state file.
     #[serde(default)]
     pub attempts: u64,
+    /// It failed because someone else changed the stored credentials meanwhile.
+    #[serde(default)]
+    pub changed_elsewhere: bool,
 }
 
 /// The state directory.

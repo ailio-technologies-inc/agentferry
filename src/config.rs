@@ -40,8 +40,12 @@ pub struct ClaudeConfig {
     pub settings: PathBuf,
     /// The `claude` binary (for `setup-token`, `auth login`, the keepalive and refresh on sync).
     pub bin: String,
-    /// The `security` binary a macOS source reads and (for a forced refresh) writes the Keychain item with.
+    /// The `security` binary a macOS source reads and (for a forced refresh) writes the Keychain item with, when the native
+    /// Keychain is not used.
     pub security_bin: String,
+    /// Update (and read, where allowed) the Keychain item through the Security framework (`AGENTFERRY_KEYCHAIN_NATIVE`,
+    /// default on; off when `AGENTFERRY_SECURITY_BIN` names another `security`, as a fake Keychain in tests does).
+    pub keychain_native: bool,
 }
 
 /// Refresh on sync: the source's Claude Code refreshes its token when a follower connects or asks, so followers get the
@@ -261,6 +265,7 @@ impl Config {
         } else {
             None
         };
+        let security_bin = env("AGENTFERRY_SECURITY_BIN").unwrap_or_else(|| "security".into());
         let codex_home = env("CODEX_HOME")
             .map(|p| expand_tilde(&p))
             .unwrap_or_else(|| home().join(".codex"));
@@ -281,7 +286,9 @@ impl Config {
                     .map(|p| expand_tilde(&p))
                     .unwrap_or_else(|| home().join(".claude.json")),
                 bin: env("AGENTFERRY_CLAUDE_BIN").unwrap_or_else(|| "claude".into()),
-                security_bin: env("AGENTFERRY_SECURITY_BIN").unwrap_or_else(|| "security".into()),
+                keychain_native: security_bin == "security"
+                    && env_bool_default_on("AGENTFERRY_KEYCHAIN_NATIVE"),
+                security_bin,
             },
             codex: CodexConfig {
                 auth: env("AGENTFERRY_CODEX_AUTH")

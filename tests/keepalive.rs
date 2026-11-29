@@ -85,3 +85,89 @@ async fn keepalive_runs_claude_once_near_expiry() {
     assert!(!source.status().keepalive.unwrap().enabled);
     source.shutdown().await;
 }
+
+/// With refresh on sync, the keepalive is a forced refresh; when that fails (here: the credentials hold no refresh token,
+/// so it is refused before anything is changed, as a refused Keychain write is), the plain keepalive stands in: not while
+/// the token has more than twice the margin left, once when it gets that close, then not again within ten minutes.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_failing_forced_refresh_falls_back_to_the_plain_keepalive() {
+    let base = tempfile::Builder::new()
+        .prefix("afkf")
+        .tempdir_in("/tmp")
+        .unwrap();
+    let laptop = Machine::new(base.path(), "laptop");
+    let runs = base.path().join("runs");
+    let fake = script(
+        &base.path().join("claude"),
+        &format!(
+            "#!/bin/sh\nprintf '%s|' \"$@\" >> '{}'\necho >> '{}'\n",
+            runs.display(),
+            runs.display()
+        ),
+    );
+    let count = || {
+        fs::read_to_string(&runs)
+            .unwrap_or_default()
+            .lines()
+            .count()
+    };
+    let sign_in = |access: &str, expires_at: i64| {
+        laptop.sign_in_claude("acct-A", access, expires_at);
+        let f = laptop.claude_file();
+        let mut v: serde_json::Value = serde_json::from_slice(&fs::read(&f).unwrap()).unwrap();
+        v["claudeAiOauth"]
+            .as_object_mut()
+            .unwrap()
+            .remove("refreshToken");
+        fs::write(&f, v.to_string()).unwrap();
+    };
+    let mut cfg = laptop.cfg(None);
+    cfg.keepalive = true;
+    cfg.refresh.on_sync = true;
+    cfg.claude.bin = fake.display().to_string();
+
+    // An hour left: due for a forced refresh (less than 4h), which fails; far from expiry, so no `claude -p` yet.
+    sign_in("FAKE-LIVE-1", now_ms() + 3_600_000);
+    let source = Daemon::start(cfg).await.unwrap();
+    source.set_sources(vec!["claude".into()]).unwrap();
+    eventually(
+        "the forced refresh fails and the fallback stands in",
+        T,
+        || {
+            let s = source.status();
+            s.refresh
+                .and_then(|r| r.last)
+                .is_some_and(|l| !l.ok && l.trigger == "keepalive")
+                && s.keepalive.is_some_and(|k| k.fallback_active)
+        },
+    )
+    .await;
+    let k = source.status().keepalive.unwrap();
+    assert_eq!(k.runs, 1, "one forced attempt");
+    assert!(
+        k.last_result
+            .as_deref()
+            .is_some_and(|r| r.contains("no refresh token")),
+        "{k:?}"
+    );
+    tokio::time::sleep(Duration::from_millis(800)).await;
+    assert_eq!(count(), 0, "an hour left: not yet");
+    assert_eq!(source.status().keepalive.unwrap().fallback_runs, 0);
+
+    // 3 s left: inside twice the margin (2 s). The forced refresh is cooling down (30m), so the plain keepalive runs.
+    sign_in("FAKE-LIVE-2", now_ms() + 3_000);
+    eventually("the fallback keepalive runs claude", T, || count() == 1).await;
+    assert_eq!(fs::read_to_string(&runs).unwrap(), "-p|Reply with OK.|\n");
+    eventually("its result is shown", T, || {
+        source
+            .status()
+            .keepalive
+            .is_some_and(|k| k.fallback_last_result.as_deref() == Some("ok"))
+    })
+    .await;
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    assert_eq!(count(), 1, "at most once per ten minutes");
+    let k = source.status().keepalive.unwrap();
+    assert_eq!((k.runs, k.fallback_runs), (1, 1));
+    source.shutdown().await;
+}

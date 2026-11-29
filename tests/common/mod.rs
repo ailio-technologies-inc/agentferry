@@ -46,6 +46,7 @@ impl Machine {
                 settings: self.root.join(".claude.json"),
                 bin: "/bin/false".into(),
                 security_bin: "/bin/false".into(),
+                keychain_native: false,
             },
             codex: CodexConfig {
                 auth: self.codex_file(),

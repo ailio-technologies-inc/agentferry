@@ -3,7 +3,7 @@
 # Install: herdr plugin install ailio-technologies-inc/agentferry/herdr
 id = "ailio.agentferry"
 name = "agentferry"
-version = "0.4.0"
+version = "0.4.1"
 min_herdr_version = "0.9.5"
 description = "Auth badges for Claude Code and Codex panes, pair saved machines, sign in through your main machine"
 platforms = ["linux", "macos"]

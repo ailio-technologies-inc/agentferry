@@ -904,7 +904,22 @@ fn print_status(s: &Status) {
                         .into()
                 }
             };
-            println!("keepalive: on, {last}");
+            if forced {
+                println!("keepalive: on (a forced refresh once the token is due), {last}");
+                let state = if k.fallback_active {
+                    "standing in, as the last forced refresh failed"
+                } else {
+                    "standby (runs if a forced refresh fails)"
+                };
+                let last = match (k.fallback_last_run_at, &k.fallback_last_result) {
+                    (Some(t), Some(r)) => format!("last run {} ({r})", human_until(t, now_ms())),
+                    _ => "not run yet (it runs when the live token is within twice the margin of expiry)"
+                        .into(),
+                };
+                println!("  fallback `claude -p` keepalive: {state}, {last}");
+            } else {
+                println!("keepalive: on, {last}");
+            }
         } else if forced {
             println!(
                 "keepalive: off (AGENTFERRY_HOST_KEEPALIVE=1 also refreshes when no follower connects or asks)"
