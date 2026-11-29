@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Homebrew installation on macOS and Linux, ARM and x86_64: `brew install ailio-technologies-inc/tap/agentferry`, with
+  `brew services start agentferry` to run the daemon and `brew upgrade agentferry` for updates.
 - A pi package (`packages/pi/`, also exposed by the repository root): `/agentferry` wraps the CLI without a shell, and a
   session-start check warns when the followed `pi` credential remains stale. The npm workspaces and Node toolchain are
   managed from the repository root and included in `mise run check`.

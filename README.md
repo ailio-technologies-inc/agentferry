@@ -61,6 +61,8 @@ out.
 ## Install
 
 ```sh
+brew install ailio-technologies-inc/tap/agentferry
+# or:
 curl -fsSL https://raw.githubusercontent.com/ailio-technologies-inc/agentferry/main/install.sh | sh
 # or, with a current stable Rust:
 cargo install --locked --git https://github.com/ailio-technologies-inc/agentferry   # or: mise run release, then copy target/release/agentferry
@@ -72,7 +74,8 @@ aarch64, static musl; macOS Apple silicon or Intel), checks its SHA-256 against 
 `~/.local/bin/agentferry`. `AGENTFERRY_VERSION=0.3.0` pins a version, `AGENTFERRY_INSTALL_DIR` changes the directory. You
 can also download an archive from the [releases](https://github.com/ailio-technologies-inc/agentferry/releases).
 
-Installed copies update themselves. The daemon checks GitHub releases at start and every 6 hours, verifies the release's
+Script- and cargo-installed copies update themselves. Homebrew installations use `brew upgrade agentferry`; the
+Homebrew service sets `AGENTFERRY_AUTO_UPDATE=0`. The daemon checks GitHub releases at start and every 6 hours, verifies the release's
 minisign signature against the public key built into agentferry and the archive's SHA-256, installs only a newer version
 (keeping the previous binary as `agentferry.old`), and restarts through its service. `agentferry update` does the same by
 hand, `agentferry update --check` only looks, and `AGENTFERRY_AUTO_UPDATE=0` turns the daemon's check off. See
@@ -84,6 +87,8 @@ On every machine, run the daemon as a user service (launchd on macOS, `systemd -
 
 ```sh
 agentferry service install          # `--print` shows the unit without installing it
+# or, for a Homebrew installation:
+brew services start agentferry
 ```
 
 On the main machine (the **source**):

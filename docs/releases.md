@@ -19,6 +19,9 @@ newer release.
    `KeepAlive`, the systemd unit `Restart=always` (and treats 75 as a clean exit). A daemon running in a terminal re-executes
    itself instead.
 
+Homebrew installations update with `brew upgrade agentferry`. `brew services start agentferry` runs the daemon with
+`AGENTFERRY_AUTO_UPDATE=0`, keeping version changes under Homebrew's control.
+
 A binary in a directory this user cannot write (installed by root, or by a package manager) is not touched: the daemon
 reports it in its log and in `agentferry status` and carries on. A cargo-installed binary in `~/.cargo/bin` is updated like
 any other. `AGENTFERRY_AUTO_UPDATE=0` turns the daemon's check off (the Docker image sets it: a container updates with its
@@ -33,12 +36,17 @@ Pushing a tag `v<version>` (matching `Cargo.toml`) runs `.github/workflows/relea
 checks the signature against the public key in `src/update.rs`, and publishes the GitHub release. A tag with a `-`
 (`v0.3.0-rc.1`) is published as a prerelease. Run by hand (Actions → release → Run workflow) it only builds.
 
+After publishing, update `Formula/agentferry.rb` in `ailio-technologies-inc/homebrew-tap`: all four release URLs and
+their checksums from the new release's signed `SHA256SUMS`. Run `brew style`, strict `brew audit`, `brew livecheck`,
+`brew fetch`, `brew install` and `brew test` before pushing the tap. The formula deliberately has no explicit `version`:
+Homebrew reads it from the static release URLs.
+
 ## The signing key
 
 The signing key's secret half lives in the repository's Actions secrets (`MINISIGN_SECRET_KEY`, `MINISIGN_PASSWORD`) and in
 1Password, never in the repository. The public key, key id `E92253EAE4B70884`:
 
-```
+```text
 RWSECLfk6lMi6SK/3wZx91fBlS5s+Kvu9A8AWgOUma/IqtrGoN4EARfp
 ```
 
