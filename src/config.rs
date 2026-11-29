@@ -38,8 +38,36 @@ pub struct ClaudeConfig {
     pub keychain_service: Option<String>,
     /// `~/.claude.json`, for the account's e-mail address.
     pub settings: PathBuf,
-    /// The `claude` binary (for `setup-token` and the optional keepalive).
+    /// The `claude` binary (for `setup-token`, `auth login`, the keepalive and refresh on sync).
     pub bin: String,
+    /// The `security` binary a macOS source reads and (for a forced refresh) writes the Keychain item with.
+    pub security_bin: String,
+}
+
+/// Refresh on sync: the source's Claude Code refreshes its token when a follower connects or asks, so followers get the
+/// longest-lived access token (see `refresh.rs`).
+#[derive(Debug, Clone)]
+pub struct RefreshConfig {
+    /// Refresh when a follower connects and the token is due, and honour followers' `agentferry refresh`
+    /// (`AGENTFERRY_REFRESH_ON_SYNC`, default on). `agentferry refresh` on the source itself works either way.
+    pub on_sync: bool,
+    /// Due once less than this is left (`AGENTFERRY_REFRESH_MIN_LEFT`, default 4h), or half the token's life is used.
+    pub min_left: Duration,
+    /// The least time between two attempts, except `--force` (`AGENTFERRY_REFRESH_COOLDOWN`, default 30m).
+    pub cooldown: Duration,
+    /// How long Claude Code may run (`AGENTFERRY_REFRESH_TIMEOUT`, default 2m).
+    pub timeout: Duration,
+}
+
+impl Default for RefreshConfig {
+    fn default() -> Self {
+        RefreshConfig {
+            on_sync: true,
+            min_left: Duration::from_secs(4 * 3600),
+            cooldown: Duration::from_secs(30 * 60),
+            timeout: Duration::from_secs(120),
+        }
+    }
 }
 
 /// Where the codex adapter finds things.
@@ -119,6 +147,7 @@ pub struct Config {
     /// The least time between two keepalive runs (ten minutes).
     pub keepalive_cooldown: Duration,
     pub remote_auth: RemoteAuthConfig,
+    pub refresh: RefreshConfig,
 }
 
 fn env(name: &str) -> Option<String> {
@@ -134,6 +163,38 @@ fn env_secs(name: &str, default: u64) -> Result<Duration> {
             )?))
         }
     }
+}
+
+fn env_interval(name: &str, default: Duration) -> Result<Duration> {
+    match env(name) {
+        None => Ok(default),
+        Some(v) => parse_duration(&v).with_context(|| format!("{name}: {v:?}")),
+    }
+}
+
+/// `90`, `90s`, `30m`, `4h`, `1d`.
+pub fn parse_duration(s: &str) -> Result<Duration> {
+    let s = s.trim();
+    let (num, unit) = s.split_at(s.find(|c: char| !c.is_ascii_digit()).unwrap_or(s.len()));
+    let n: u64 = num
+        .parse()
+        .context("expected a duration like 90s, 30m, 4h or 1d")?;
+    let mult = match unit.trim() {
+        "" | "s" => 1,
+        "m" => 60,
+        "h" => 3600,
+        "d" => 86_400,
+        u => bail!("unknown unit {u:?} (s, m, h, d)"),
+    };
+    Ok(Duration::from_secs(n * mult))
+}
+
+/// On unless set to 0/false/no/off.
+fn env_bool_default_on(name: &str) -> bool {
+    !matches!(
+        env(name).as_deref().map(str::to_ascii_lowercase).as_deref(),
+        Some("0" | "false" | "no" | "off")
+    )
 }
 
 fn env_bool(name: &str) -> bool {
@@ -220,6 +281,7 @@ impl Config {
                     .map(|p| expand_tilde(&p))
                     .unwrap_or_else(|| home().join(".claude.json")),
                 bin: env("AGENTFERRY_CLAUDE_BIN").unwrap_or_else(|| "claude".into()),
+                security_bin: env("AGENTFERRY_SECURITY_BIN").unwrap_or_else(|| "security".into()),
             },
             codex: CodexConfig {
                 auth: env("AGENTFERRY_CODEX_AUTH")
@@ -248,6 +310,18 @@ impl Config {
                     .unwrap_or_default(),
                 open_bin: env("AGENTFERRY_OPEN_BIN").unwrap_or_else(|| default_open_bin().into()),
                 ..RemoteAuthConfig::default()
+            },
+            refresh: RefreshConfig {
+                on_sync: env_bool_default_on("AGENTFERRY_REFRESH_ON_SYNC"),
+                min_left: env_interval(
+                    "AGENTFERRY_REFRESH_MIN_LEFT",
+                    Duration::from_secs(4 * 3600),
+                )?,
+                cooldown: env_interval(
+                    "AGENTFERRY_REFRESH_COOLDOWN",
+                    Duration::from_secs(30 * 60),
+                )?,
+                timeout: env_interval("AGENTFERRY_REFRESH_TIMEOUT", Duration::from_secs(120))?,
             },
             home: home_dir,
         })
@@ -286,5 +360,15 @@ mod tests {
             }
         );
         assert!(Discovery::parse("carrier-pigeon").is_err());
+    }
+
+    #[test]
+    fn durations() {
+        assert_eq!(parse_duration("90").unwrap(), Duration::from_secs(90));
+        assert_eq!(parse_duration("30m").unwrap(), Duration::from_secs(1800));
+        assert_eq!(parse_duration(" 4h ").unwrap(), Duration::from_secs(14_400));
+        assert_eq!(parse_duration("1d").unwrap(), Duration::from_secs(86_400));
+        assert!(parse_duration("4 hours").is_err());
+        assert!(parse_duration("h").is_err());
     }
 }

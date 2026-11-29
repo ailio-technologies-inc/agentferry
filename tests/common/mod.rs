@@ -4,7 +4,7 @@
 
 use agentferry::{
     Config,
-    config::{ClaudeConfig, CodexConfig, Discovery, Relay, RemoteAuthConfig},
+    config::{ClaudeConfig, CodexConfig, Discovery, RefreshConfig, Relay, RemoteAuthConfig},
 };
 use serde_json::{Value, json};
 use std::{
@@ -45,6 +45,7 @@ impl Machine {
                 keychain_service: None,
                 settings: self.root.join(".claude.json"),
                 bin: "/bin/false".into(),
+                security_bin: "/bin/false".into(),
             },
             codex: CodexConfig {
                 auth: self.codex_file(),
@@ -60,6 +61,11 @@ impl Machine {
             remote_auth: RemoteAuthConfig {
                 open_bin: "/bin/false".into(),
                 ..RemoteAuthConfig::default()
+            },
+            // Off unless a test turns it on (tests/refresh.rs): the other suites' `claude` is /bin/false.
+            refresh: RefreshConfig {
+                on_sync: false,
+                ..RefreshConfig::default()
             },
         }
     }

@@ -1,6 +1,6 @@
 {
   "name": "agentferry",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Keep this machine's Claude Code signed in as your main machine's account, peer to peer (needs the agentferry binary and daemon)",
   "author": { "name": "Ailio Technologies Inc." },
   "homepage": "https://github.com/ailio-technologies-inc/agentferry",

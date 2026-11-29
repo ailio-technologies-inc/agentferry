@@ -4,10 +4,12 @@
 pub mod adapter;
 pub mod config;
 pub mod control;
+pub mod credstore;
 pub mod daemon;
 pub mod net;
 pub mod proto;
 pub mod pty;
+pub mod refresh;
 pub mod remote_auth;
 pub mod service;
 pub mod state;

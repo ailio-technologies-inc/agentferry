@@ -14,7 +14,7 @@ unit (except `AGENTFERRY_GITHUB_TOKEN`).
 | `AGENTFERRY_CLAUDE_CREDENTIALS` | `~/.claude/.credentials.json` | the file a follower writes; set on macOS, a source reads it instead of the Keychain |
 | `AGENTFERRY_CLAUDE_KEYCHAIN_SERVICE` | `Claude Code-credentials` | the Keychain item a macOS source reads |
 | `AGENTFERRY_CLAUDE_CONFIG` | `~/.claude.json` | where the account's e-mail comes from |
-| `AGENTFERRY_CLAUDE_BIN` | `claude` | for `setup-token`, `login` (`claude auth login`) and the keepalive |
+| `AGENTFERRY_CLAUDE_BIN` | `claude` | for `setup-token`, `login` (`claude auth login`), the keepalive and refresh on sync |
 | `CODEX_HOME`, `AGENTFERRY_CODEX_AUTH` | `~/.codex`, `$CODEX_HOME/auth.json` | Codex's auth file |
 | `AGENTFERRY_CODEX_BIN` | `codex` | for `login codex` (`codex login`) |
 | `AGENTFERRY_ADAPTERS` | `$AGENTFERRY_HOME/adapters.json` | file adapter definitions |
@@ -22,7 +22,12 @@ unit (except `AGENTFERRY_GITHUB_TOKEN`).
 | `AGENTFERRY_LIVE_MARGIN_SECS` | `300` | a live token this close to expiry gives way to the standing one |
 | `AGENTFERRY_PING_SECS` | `15` | pings; a peer silent for three is dropped |
 | `AGENTFERRY_PAIR_TTL_SECS` | `600` | ticket lifetime |
-| `AGENTFERRY_HOST_KEEPALIVE` | `0` | source: run a minimal `claude -p "Reply with OK."` when the live token is within twice `AGENTFERRY_LIVE_MARGIN_SECS` of expiry, at most once every 10 minutes, so Claude Code refreshes it (that it does is unverified); `status` shows on/off, the last run and its result |
+| `AGENTFERRY_HOST_KEEPALIVE` | `0` | source: refresh with nobody asking, as soon as the token is due (as refresh on sync decides); with `AGENTFERRY_REFRESH_ON_SYNC=0`, a minimal `claude -p "Reply with OK."` when the live token is within twice `AGENTFERRY_LIVE_MARGIN_SECS` of expiry, at most once every 10 minutes; `status` shows on/off, the last run and its result |
+| `AGENTFERRY_REFRESH_ON_SYNC` | `1` | source: when a follower connects and the token is due, and when a follower runs `agentferry refresh`, mark the stored token expired and run `claude -p` so Claude Code refreshes it (restored if it does not); `0` turns that off (`agentferry refresh` on the source still works) |
+| `AGENTFERRY_REFRESH_MIN_LEFT` | `4h` | a refresh is due once less than this is left, or more than half the token's life is used |
+| `AGENTFERRY_REFRESH_COOLDOWN` | `30m` | the least time between two refresh attempts (`--force` skips it) |
+| `AGENTFERRY_REFRESH_TIMEOUT` | `2m` | how long Claude Code may run for a refresh |
+| `AGENTFERRY_SECURITY_BIN` | `security` | the `security` binary a macOS source reads and writes the Keychain item with |
 | `AGENTFERRY_REMOTE_AUTH` | `0` | source: open sign-in pages for every paired follower (see [Remote sign-in](../README.md#remote-sign-in)) |
 | `AGENTFERRY_REMOTE_AUTH_HOSTS` | none | source: more sign-in sites it may open, comma separated host names |
 | `AGENTFERRY_OPEN_BIN` | `open` / `xdg-open` | source: what opens a URL in the browser |

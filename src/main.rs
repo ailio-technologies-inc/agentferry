@@ -3,6 +3,7 @@ use agentferry::{
     control::{self, NotRunning, Request},
     daemon::{AccountSummary, Freshness, Status},
     pty,
+    refresh::RefreshReport,
     remote_auth::{self, LoginStatus},
     service, update,
     util::{human_left, human_until, now_ms},
@@ -73,6 +74,18 @@ enum Cmd {
         /// Stop the sign-in running here (or, on a source, the one served for a follower).
         #[arg(long, conflicts_with_all = ["url", "force", "no_wait"])]
         cancel: bool,
+    },
+    /// Make Claude Code on the source refresh its token now, so followers get the longest-lived one (refresh on sync).
+    /// On a follower it asks the source. Unless --force, only when the token is due (less than
+    /// AGENTFERRY_REFRESH_MIN_LEFT left, or half its life used) and not within AGENTFERRY_REFRESH_COOLDOWN of the last.
+    Refresh {
+        #[arg(default_value = "claude")]
+        harness: String,
+        /// Refresh even if the token has plenty left or the last refresh was recent (never while one runs).
+        #[arg(long)]
+        force: bool,
+        #[arg(long)]
+        json: bool,
     },
     /// On the source: send the code a follower's sign-in page showed to that follower (`-` or nothing: read it from stdin).
     LoginCode { code: Option<String> },
@@ -492,6 +505,26 @@ async fn client(cfg: Config, cmd: Cmd) -> Result<()> {
                 println!("{names} may no longer open sign-in pages here");
             }
         }
+        Cmd::Refresh {
+            harness,
+            force,
+            json,
+        } => {
+            // Claude Code may take up to AGENTFERRY_REFRESH_TIMEOUT; a follower waits for its source too.
+            let wait = cfg.refresh.timeout + Duration::from_secs(60);
+            let v =
+                control::request(&cfg.socket(), &Request::Refresh { harness, force }, wait).await?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&v)?);
+            }
+            let r: RefreshReport = serde_json::from_value(v)?;
+            if !json {
+                print_refresh(&r);
+            }
+            if !r.ok {
+                std::process::exit(1);
+            }
+        }
         Cmd::Unpair { peer } => {
             let v = ask(&cfg, Request::Unpair { peer }).await?;
             println!("unpaired {}", v["removed"].as_str().unwrap_or("?"));
@@ -750,6 +783,14 @@ async fn account(cfg: &Config, cmd: AccountCmd) -> Result<()> {
     Ok(())
 }
 
+fn human_secs(s: u64) -> String {
+    match s {
+        s if s >= 3600 && s % 3600 == 0 => format!("{}h", s / 3600),
+        s if s >= 60 && s % 60 == 0 => format!("{}m", s / 60),
+        s => format!("{s}s"),
+    }
+}
+
 fn short(id: &str) -> &str {
     &id[..id.len().min(10)]
 }
@@ -850,18 +891,58 @@ fn print_status(s: &Status) {
         }
     }
     if let Some(k) = &s.keepalive {
+        let forced = s.refresh.as_ref().is_some_and(|r| r.on_sync);
         if k.enabled {
             let last = match (k.last_run_at, &k.last_result) {
                 (Some(t), Some(r)) => format!("last run {} ({r})", human_until(t, now_ms())),
+                _ if forced => {
+                    "not run yet (it refreshes once the token is due, as refresh on sync does)"
+                        .into()
+                }
                 _ => {
                     "not run yet (it runs when the live token is within twice the margin of expiry)"
                         .into()
                 }
             };
             println!("keepalive: on, {last}");
+        } else if forced {
+            println!(
+                "keepalive: off (AGENTFERRY_HOST_KEEPALIVE=1 also refreshes when no follower connects or asks)"
+            );
         } else {
             println!(
                 "keepalive: off (AGENTFERRY_HOST_KEEPALIVE=1 runs `claude -p` before the live token expires)"
+            );
+        }
+    }
+    if let Some(r) = &s.refresh {
+        let rule = format!(
+            "when a follower connects or asks and the token has less than {} left or half its life used; cooldown {}",
+            human_secs(r.min_left_secs),
+            human_secs(r.cooldown_secs)
+        );
+        let state = if !s.sources.iter().any(|h| h == "claude") {
+            "asks the source (`agentferry refresh`)".to_string()
+        } else if r.on_sync {
+            format!("on ({rule})")
+        } else {
+            "off for followers (AGENTFERRY_REFRESH_ON_SYNC=0); `agentferry refresh` here still works".into()
+        };
+        println!(
+            "refresh on sync: {state}{}",
+            if r.running { ", running now" } else { "" }
+        );
+        if let Some(l) = &r.last {
+            let exp = match (l.ok, l.expires_at) {
+                (true, Some(e)) => format!(", new token expires in {}", human_left(e, now_ms())),
+                _ => String::new(),
+            };
+            println!(
+                "  last: {} ({}), {}{exp}: {}",
+                human_until(l.at, now_ms()),
+                l.trigger,
+                if l.ok { "ok" } else { "failed" },
+                l.message
             );
         }
     }
@@ -881,6 +962,25 @@ fn print_status(s: &Status) {
             expiry(h.expires_at),
             h.standing_accounts
         );
+    }
+}
+
+fn print_refresh(r: &RefreshReport) {
+    let on = r.source.as_deref().unwrap_or("the source");
+    let now = now_ms();
+    if r.ok && r.ran {
+        let was = r
+            .previous_expires_at
+            .map(|e| format!(" (it had {} left)", human_left(e, now)))
+            .unwrap_or_default();
+        println!(
+            "refreshed on {on}: Claude Code's new token expires in {}{was}; followers get it now",
+            r.expires_at.map_or("?".into(), |e| human_left(e, now))
+        );
+    } else if r.ok {
+        println!("{on}: {}", r.message);
+    } else {
+        eprintln!("agentferry: refresh on {on} failed: {}", r.message);
     }
 }
 

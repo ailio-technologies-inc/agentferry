@@ -1,9 +1,9 @@
 # agentferry for herdr (https://herdr.dev): auth badges on Claude Code and Codex panes, a pair-a-machine action, a status
-# popup, and sign-in through the paired source. Needs the agentferry binary (0.3.0 or newer) on each machine it runs on.
+# popup, and sign-in through the paired source. Needs the agentferry binary (0.4.0 or newer; 0.3.0 for everything but the refresh action) on each machine it runs on.
 # Install: herdr plugin install ailio-technologies-inc/agentferry/herdr
 id = "ailio.agentferry"
 name = "agentferry"
-version = "0.3.0"
+version = "0.4.0"
 min_herdr_version = "0.9.5"
 description = "Auth badges for Claude Code and Codex panes, pair saved machines, sign in through your main machine"
 platforms = ["linux", "macos"]
@@ -39,11 +39,12 @@ title = "agentferry: sign in here with the browser on the source"
 contexts = ["pane", "global"]
 command = ["sh", "bin/open.sh", "login"]
 
+# Makes Claude Code on the source refresh its token (`agentferry refresh`), then redraws the badges.
 [[actions]]
 id = "refresh"
-title = "agentferry: refresh auth badges"
-contexts = ["global"]
-command = ["sh", "bin/badges.sh", "all"]
+title = "agentferry: refresh the token from the source, and the badges"
+contexts = ["global", "workspace", "pane"]
+command = ["sh", "bin/refresh.sh"]
 
 [[actions]]
 id = "open-sign-in"

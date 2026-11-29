@@ -70,6 +70,12 @@ pub enum Request {
         peer: String,
         allow: bool,
     },
+    /// Make the harness's token refresh now: here on a source, through the source on a follower.
+    Refresh {
+        harness: String,
+        #[serde(default)]
+        force: bool,
+    },
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -120,6 +126,9 @@ async fn handle(d: &Daemon, req: Request) -> Result<Value> {
         Request::LoginCode { code } => serde_json::to_value(d.login_code(&code)?)?,
         Request::RemoteAuth { peer, allow } => {
             json!({ "followers": d.set_remote_auth(&peer, allow)?, "allow": allow })
+        }
+        Request::Refresh { harness, force } => {
+            serde_json::to_value(d.refresh(&harness, force).await?)?
         }
     })
 }

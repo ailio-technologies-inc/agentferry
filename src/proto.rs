@@ -15,6 +15,8 @@ pub const PROTO: u32 = 1;
 pub const MAX_FRAME: usize = 1 << 20;
 /// A capability: the source relays a follower's sign-in page to its browser (and forwards a localhost callback).
 pub const FEATURE_REMOTE_AUTH: &str = "remote_auth";
+/// A capability: the source makes its harness refresh its token when a follower asks (`agentferry refresh`).
+pub const FEATURE_REFRESH: &str = "refresh";
 
 /// A string that is never shown by `Debug` (a sign-in code typed into a follower's harness).
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
@@ -149,6 +151,19 @@ pub enum Msg {
     Forward {
         login_id: String,
     },
+    /// Follower → source: make the harness on the source refresh its token now (`agentferry refresh` on the follower).
+    /// Sent only to a source whose `Features` listed `refresh`.
+    RefreshRequest {
+        request_id: String,
+        harness: String,
+        #[serde(default)]
+        force: bool,
+    },
+    /// Source → follower: how it went. A fresh token, if any, follows as the usual `Selection`.
+    RefreshResult {
+        request_id: String,
+        report: crate::refresh::RefreshReport,
+    },
     /// Source → follower: the full set of standing accounts for a harness (an account missing from it is deleted).
     Accounts {
         harness: String,
@@ -266,6 +281,15 @@ mod tests {
             },
             Msg::Forward {
                 login_id: "l1".into(),
+            },
+            Msg::RefreshRequest {
+                request_id: "r1".into(),
+                harness: "claude".into(),
+                force: true,
+            },
+            Msg::RefreshResult {
+                request_id: "r1".into(),
+                report: crate::refresh::RefreshReport::not_run(true, "not needed", Some(5)),
             },
             Msg::Accounts {
                 harness: "claude".into(),

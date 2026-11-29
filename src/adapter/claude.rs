@@ -5,12 +5,13 @@
 use super::{Account, Adapter};
 use crate::{
     config::ClaudeConfig,
+    credstore::{CredentialStore, FileStore, KeychainStore},
     proto::{Live, StandingAccount},
     util::{now_ms, read_json_file, write_json_private},
 };
 use anyhow::{Context, Result, bail};
 use serde_json::{Map, Value, json};
-use std::{fs, process::Command};
+use std::{fs, sync::Arc};
 
 /// The only `claudeAiOauth` fields a live credential carries. Everything else (`refreshToken`, `refreshTokenExpiresAt`, and
 /// any field added later) stays on the source; `mcpOAuth` is outside `claudeAiOauth` and is never read into a message.
@@ -41,36 +42,24 @@ pub const STANDING_LIFETIME_MS: i64 = 365 * 24 * 3600 * 1000;
 
 pub struct Claude {
     cfg: ClaudeConfig,
+    /// Where this machine's Claude Code keeps its credentials when it is a source: the Keychain item on macOS, else the
+    /// credentials file.
+    store: Arc<dyn CredentialStore>,
 }
 
 impl Claude {
     pub fn new(cfg: ClaudeConfig) -> Claude {
-        Claude { cfg }
-    }
-
-    fn read_keychain(service: &str) -> Result<Option<Value>> {
-        let out = Command::new("security")
-            .args(["find-generic-password", "-s", service, "-w"])
-            .output()
-            .context("running `security` to read the Keychain")?;
-        if out.status.code() == Some(44) {
-            return Ok(None); // errSecItemNotFound
-        }
-        if !out.status.success() {
-            bail!(
-                "reading the Keychain item {service:?} failed (exit {:?}): {}",
-                out.status.code(),
-                String::from_utf8_lossy(&out.stderr).trim()
-            );
-        }
-        let text = String::from_utf8(out.stdout).context("the Keychain item is not UTF-8")?;
-        let text = text.trim();
-        if text.is_empty() {
-            return Ok(None);
-        }
-        Ok(Some(
-            serde_json::from_str(text).context("the Keychain item is not JSON")?,
-        ))
+        let store: Arc<dyn CredentialStore> = match &cfg.keychain_service {
+            Some(service) => Arc::new(KeychainStore {
+                service: service.clone(),
+                security_bin: cfg.security_bin.clone(),
+                keychain: None,
+            }),
+            None => Arc::new(FileStore {
+                path: cfg.credentials.clone(),
+            }),
+        };
+        Claude { cfg, store }
     }
 
     fn oauth(state: &Value) -> Result<&Map<String, Value>> {
@@ -106,10 +95,19 @@ impl Adapter for Claude {
     }
 
     fn read(&self) -> Result<Option<Value>> {
-        match &self.cfg.keychain_service {
-            Some(service) => Self::read_keychain(service),
-            None => read_json_file(&self.cfg.credentials),
+        match self.store.read_raw()? {
+            None => Ok(None),
+            Some(t) if t.trim().is_empty() => Ok(None),
+            Some(t) => {
+                Ok(Some(serde_json::from_str(&t).with_context(|| {
+                    format!("{} is not JSON", self.store.describe())
+                })?))
+            }
         }
+    }
+
+    fn credential_store(&self) -> Option<Arc<dyn CredentialStore>> {
+        Some(self.store.clone())
     }
 
     fn account(&self, state: &Value) -> Result<Account> {
@@ -261,6 +259,7 @@ mod tests {
             keychain_service: None,
             settings: dir.join(".claude.json"),
             bin: "claude".into(),
+            security_bin: "security".into(),
         })
     }
 

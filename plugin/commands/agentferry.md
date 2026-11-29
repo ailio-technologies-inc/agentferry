@@ -1,6 +1,6 @@
 ---
-description: Show or change where this machine's agent auth comes from (agentferry status, pair, follow, login, account, unpair)
-argument-hint: "[status | pair | follow <ticket> | login [claude|codex] | login-code <code> | remote-auth allow|deny <follower> | account add|list|remove | unpair <peer> | host <harness>...]"
+description: Show or change where this machine's agent auth comes from (agentferry status, refresh, pair, follow, login, account, unpair)
+argument-hint: "[status | refresh [--force] | pair | follow <ticket> | login [claude|codex] | login-code <code> | remote-auth allow|deny <follower> | account add|list|remove | unpair <peer> | host <harness>...]"
 allowed-tools: Bash(agentferry *)
 ---
 agentferry keeps this machine's coding agents (Claude Code, Codex, …) signed in as whatever account the owner's main
@@ -13,9 +13,17 @@ Run `agentferry $ARGUMENTS` with the Bash tool (if no arguments were given, run 
 result briefly:
 
 - For `status`: which machine this is, whether it is a source or follows one (and whether it is connected), which account
-  each harness uses, whether the credential is live or standing, and when it expires; the keepalive and any sign-in in
-  progress. If the daemon is not running, say how to start it (`agentferry service install`, or `agentferry daemon` in the
-  foreground).
+  each harness uses, whether the credential is live or standing, and when it expires; refresh on sync (on or off, the
+  last refresh and its result), the keepalive and any sign-in in progress. If the daemon is not running, say how to
+  start it (`agentferry service install`, or `agentferry daemon` in the foreground).
+- For `refresh [--force]` (run as `agentferry refresh` or `agentferry refresh --force`): it makes Claude Code on the
+  source refresh its token now, so this machine (and every other
+  follower) gets the longest-lived access token; on a follower it asks the source. Claude Code itself does the refresh;
+  agentferry never touches the refresh token. Without `--force` it runs only when the token is due (less than 4h left or
+  half its life used, by default) and not within 30 minutes of the last attempt, and says so otherwise; `--force` skips
+  those checks. It can take up to two minutes. Report the new expiry, or the reason it did not refresh (the source's
+  `AGENTFERRY_REFRESH_ON_SYNC=0`, a cooldown, Claude Code not refreshing). Offer `--force` only if the user wants a
+  refresh despite the token having plenty left.
 - For `pair`: show the `agentferry follow <ticket>` line to run on the other machine; it works once, within 10 minutes.
 - For `login [harness]` (on a follower): run it as `agentferry login <harness> --no-wait`, so it returns at once. It starts
   the harness's own sign-in on this machine and opens the sign-in page in the browser on the source. Tell the user to
