@@ -1,0 +1,84 @@
+# agentferry for herdr (https://herdr.dev): auth badges on Claude Code and Codex panes, a pair-a-machine action, a status
+# popup, and sign-in through the paired source. Needs the agentferry binary (0.3.0 or newer) on each machine it runs on.
+# Install: herdr plugin install ailio-technologies-inc/agentferry/herdr
+id = "ailio.agentferry"
+name = "agentferry"
+version = "0.3.0"
+min_herdr_version = "0.9.5"
+description = "Auth badges for Claude Code and Codex panes, pair saved machines, sign in through your main machine"
+platforms = ["linux", "macos"]
+
+# Keeps the badges current: refreshes when the daemon reports a change, at least once a minute; exits with the server.
+[[startup]]
+command = ["sh", "bin/badges.sh", "watch"]
+
+[[events]]
+on = "pane.agent_detected"
+command = ["sh", "bin/badges.sh", "event"]
+
+# Also notices an agent stopped on a sign-in error and offers `agentferry login`.
+[[events]]
+on = "pane.agent_status_changed"
+command = ["sh", "bin/badges.sh", "event"]
+
+[[actions]]
+id = "status"
+title = "agentferry: status"
+contexts = ["global", "workspace", "pane"]
+command = ["sh", "bin/open.sh", "status"]
+
+[[actions]]
+id = "pair-machine"
+title = "agentferry: pair a saved machine with this one"
+contexts = ["global", "workspace"]
+command = ["sh", "bin/open.sh", "pair"]
+
+[[actions]]
+id = "login"
+title = "agentferry: sign in here with the browser on the source"
+contexts = ["pane", "global"]
+command = ["sh", "bin/open.sh", "login"]
+
+[[actions]]
+id = "refresh"
+title = "agentferry: refresh auth badges"
+contexts = ["global"]
+command = ["sh", "bin/badges.sh", "all"]
+
+[[actions]]
+id = "open-sign-in"
+title = "agentferry: open this sign-in link"
+contexts = ["pane"]
+command = ["sh", "bin/sign-in-link.sh"]
+
+[[panes]]
+id = "status"
+title = "agentferry status"
+placement = "popup"
+width = "80%"
+height = "60%"
+command = ["sh", "bin/status.sh"]
+
+[[panes]]
+id = "pair"
+title = "agentferry: pair a machine"
+placement = "popup"
+width = "80%"
+height = "60%"
+command = ["sh", "bin/pair-machine.sh"]
+
+[[panes]]
+id = "login"
+title = "agentferry login"
+placement = "popup"
+width = "80%"
+height = "60%"
+command = ["sh", "bin/login.sh"]
+
+# Ctrl-click on a Claude or OpenAI sign-in link: on a follower it opens in the source's browser (and its localhost
+# callback comes back); elsewhere it opens here.
+[[link_handlers]]
+id = "sign-in"
+title = "Open the sign-in page (agentferry)"
+pattern = "^https://(claude\\.ai/oauth/|claude\\.com/cai/oauth/|platform\\.claude\\.com/oauth/|console\\.anthropic\\.com/oauth/|auth\\.openai\\.com/)"
+action = "open-sign-in"

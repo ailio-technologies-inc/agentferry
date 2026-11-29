@@ -117,7 +117,8 @@ credentials if connected); on a follower it forgets the host.
 hook (`agentferry hook session-start`: if this machine follows a host and its credentials are stale, wait up to a few seconds for a
 fresh Selection, never block longer); later an MCP tool `agentferry_status` so an agent can explain where its auth comes from.
 
-**herdr plugin** (later): a machine action "follow my auth" and an `auth: <label>, <time left>` sidebar token.
+**herdr plugin** (`herdr/`, 0.3.0): a pair-machine action, a status popup, `auth` pane tokens, a sign-in link handler and
+a notification for agents stopped on a sign-in error (see "Remote sign-in and herdr (0.3.0)").
 
 ## Configuration
 
@@ -194,7 +195,7 @@ Where this document was silent, the build chose the simplest sound option:
   Code adds to the session's context) only if the credential is still stale.
 - **Keepalive** (`AGENTFERRY_HOST_KEEPALIVE=1`) runs `claude -p "Reply with OK."` at most every ten minutes once the live token
   is within twice the margin of expiry. Whether that makes Claude Code refresh is not verified.
-- **Not built yet:** `follow --failover` (429-driven account switching), the MCP tool `agentferry_status`, the herdr plugin,
+- **Not built yet:** `follow --failover` (429-driven account switching), the MCP tool `agentferry_status`,
   a pi adapter. The "still to verify" item above (a setup-token written as the access token, and its narrower scope) is
   still open: it needs a real token, which the build did not use.
 
@@ -223,3 +224,57 @@ Where this document was silent, the build chose the simplest sound option:
   last error) is kept in `$AGENTFERRY_HOME/update.json` and shown by `status`.
 - **Privacy.** Requests carry a generic browser user agent; `AGENTFERRY_GITHUB_TOKEN` is sent only to the API, and is left
   out of the service unit.
+
+## Remote sign-in and herdr (0.3.0)
+
+- **Why.** A follower sometimes needs a session of its own (a harness its source does not ferry, a first sign-in on a fresh
+  VM), and it usually has no browser. The harness's own sign-in runs on the follower, so its credentials are made and
+  stored there as usual; only the browser part moves to the source, which already has the user's browser and session.
+- **Commands.** `claude auth login` (a full session, not `setup-token`, whose token is printed rather than stored) and
+  `codex login`. Each runs in a pty (4000 columns, so a URL is never wrapped) in the daemon, not the CLI, so the plugin
+  and herdr can start one without a terminal. The output is scanned for the first `https://` URL that is not on loopback
+  (after removing escape sequences, so OSC 8 links count) and otherwise dropped: never logged, never sent.
+- **Wire.** Capabilities are negotiated, so 0.2 peers are unaffected: a 0.3 follower's `Hello` lists `features:
+  ["remote_auth"]` (a 0.2 source ignores the unknown field), and a 0.3 source answers `Features` only to a Hello that had
+  features (a 0.2 follower never sees a message it does not know). New messages: `AuthRequest { login_id, harness, url,
+  code_prompt }` (follower → source), `AuthOpened { forwarding }`, `AuthRefused { reason }`, `AuthCode { code }` (source →
+  follower), `AuthDone { ok, message }` (follower → source), and `Forward { login_id }`, the first frame of a new
+  bidirectional stream the source opens per TCP connection, after which the stream carries raw bytes both ways. Unknown
+  message types now parse as `Unknown` and are ignored rather than ending a session.
+- **Permission.** The source checks, per request, `AGENTFERRY_REMOTE_AUTH=1` or the follower's `remote_auth` flag in
+  `peers.json` (`agentferry remote-auth allow|deny`). Refusals carry the reason and how to change it.
+- **What the source opens.** `https` only, no userinfo, host in a fixed list (`claude.ai`, `claude.com`,
+  `platform.claude.com`, `console.anthropic.com`, `auth.openai.com`) or `AGENTFERRY_REMOTE_AUTH_HOSTS`. The URL is one argv
+  element to `open`/`xdg-open`, never a shell string. Status and logs show the site, never the URL.
+- **Localhost callbacks.** The redirect port comes from the URL's `redirect_uri` query parameter, only for an `http`
+  loopback host and a port ≥ 1024. The source binds 127.0.0.1:port (must succeed, or the request is refused) and
+  [::1]:port (best effort; browsers may resolve `localhost` to ::1) before opening the browser. The follower connects to
+  127.0.0.1 then ::1 at the port its own sign-in parsed, and only for its current sign-in id, so a source cannot reach any
+  other local port. Listeners close when the sign-in ends.
+- **Codes.** `agentferry login-code` on the source sends `AuthCode` to the follower whose sign-in it serves; the follower
+  types it and Enter into the pty. A sign-in opened from a link (`login --url`) has no pty, says `code_prompt: false`, and
+  the user pastes the code where the link was printed. `AuthCode` wraps the code in a type whose `Debug` is redacted.
+- **Lifetime.** One sign-in at a time on each side. It ends when the harness exits (`done` on exit 0), on cancel, on
+  refusal, when the session drops, or after 10 minutes; when the source ends it (timeout, cancel) it sends `AuthRefused`
+  so the follower stops its harness too. A follower refuses to sign in a harness it follows (the next Selection would
+  overwrite it) unless `--force`, and a source for the harness signs in directly.
+- **Status.** `status` gains `login` (this machine's sign-in), `remote_login` (one served here), `remote_auth`, each
+  follower's `remote_auth`, `keepalive { enabled, last_run_at, last_result, runs }`, and per harness `fresh` and
+  `time_left_secs`. All are `#[serde(default)]`, so a 0.3 CLI reads a 0.2 daemon's status. `status --badge <harness>` prints
+  `<state>\t<label · time left>\t<warning>` (ok, offline, stale, none, unpaired) for shell scripts without a JSON parser.
+  `status --wait <secs>` is a long poll on the control socket (`WaitStatus`): the daemon bumps a revision whenever
+  something status shows changes, and answers on the next bump or at the timeout.
+- **Keepalive.** Unchanged in behavior (`claude -p "Reply with OK."` once the live token is within twice the margin, at
+  most every 10 minutes), now a pure `keepalive_due()` with a unit test and an end-to-end test against a fake `claude`, and
+  its state is in `status`.
+- **herdr.** The plugin is POSIX sh calling `agentferry` and `$HERDR_BIN_PATH`; JSON is parsed by hidden `agentferry
+  herdr …` helpers (`agent-panes`, `machines`, `event-pane`, `auth-error`), so the scripts need no `jq`. Checked against a
+  herdr 0.9.5 server: the manifest links without warnings, events `pane.agent_detected` and `pane.agent_status_changed`
+  reach the hook with `{"event": …, "data": {pane_id, agent, agent_status}}`, actions get `focused_pane_*` in their
+  context, `pane report-metadata` needs `--source` (the plugin uses `agentferry`), tokens and state labels set and clear as
+  expected, and popups open. Pane tokens show only where the user's sidebar layout includes `$auth`; state labels only
+  through `state_text`. herdr has no timer for plugins and calls startup hooks one-shot, so the refresher is a startup hook
+  that runs until the server is gone (one per server, a pid file in the plugin state dir) and spends its time blocked in
+  `status --wait`. herdr has no "run a command on a saved machine" API (`--machine` forwards API calls, not commands), so
+  `pair-machine` uses the saved SSH target with `ssh -o BatchMode=yes` and falls back to printing the command.
+
