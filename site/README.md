@@ -11,19 +11,20 @@ domain, the DNS record and the deploy token are Terraform in ailio-technologies-
 3. Preview: `python3 -m http.server 8765 --bind 127.0.0.1 --directory site/public`, then http://127.0.0.1:8765/.
 4. Merge to main. `.github/workflows/site.yml` runs the check and `wrangler pages deploy` on every push to main that touches `site/`.
 
-This folder is the page's source: edit it here. It was first built with a design kit (the `design-taste-frontend` skill),
-then trimmed to what it loads. When you add a kit file, copy only the `assets/` files the page references (icons named in a
-diagram's JSON included: `"icon": "ui:laptop"` is `assets/icons/ui-laptop.svg`), then run the check. The kit's gate state
-lives in `site/.taste-skill/` (ignored by git); run the gate from `site/` as `gate.mjs public/index.html`.
+This folder is the page's source: edit it here. It uses the shared Ailio project template, copied from paddock's page
+(ailio-technologies-inc/paddock, `site/public/`): the same `:root` tokens, fonts, nav and footer lockup, and the
+design kit in `assets/` (the `design-taste-frontend` skill's files, unchanged). Keep the page's CSS close to paddock's so
+the project sites stay alike; only the content differs. The kit's gate state lives in `site/.taste-skill/` (ignored by
+git); run the gate from `site/` as `gate.mjs public/index.html --root public`.
 
-The page's own files: `assets/brand/icon.svg` (the icon; `favicon.svg` and `docs/assets/icon.svg` are copies of it),
-`share.png` (the 1200x630 share image), `assets/af/term.js` (the terminals that type their commands, on the kit's
-`ui.loop`: they start on screen, have a pause button and hold their last frame under reduced motion) and
-`assets/af/notes.js` (the notification stack in the Claude Code card, one new notification every 4 s).
+The page's own files: `img/flow.svg` (the hero diagram), `img/paths.svg` and `img/paths-tall.svg` (how machines connect,
+wide and for phones), `img/ailio-wordmark-ink.png` (the Ailio wordmark), `favicon.svg` (a copy of `docs/assets/icon.svg`)
+and `share.jpg` (the 1200x630 share image, the hero at 1200 wide). `_redirects` sends `/install.sh` to the installer on
+main, so the page can show `curl -fsSL https://agentferry.ailio.dev/install.sh | sh`.
 
 ## Headers
 
-`public/_headers`: a CSP with no inline script but the three hashed ones, `nosniff`, `X-Frame-Options: DENY`, a referrer and a
+`public/_headers`: a CSP with no inline script but the one hashed one, `nosniff`, `X-Frame-Options: DENY`, a referrer and a
 permissions policy. HSTS is the zone's. The `*.pages.dev` names send `X-Robots-Tag: noindex`; agentferry.ailio.dev is meant to
 be indexed (infra's `noindex.tf` exempts it from the zone's noindex rule).
 
