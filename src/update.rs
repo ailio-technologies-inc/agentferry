@@ -377,11 +377,22 @@ pub fn check_writable(exe: &Path) -> Result<()> {
 
 /// The version an executable reports (`agentferry X.Y.Z`).
 pub fn binary_version(exe: &Path) -> Result<Version> {
-    let out = std::process::Command::new(exe)
-        .arg("--version")
-        .env_clear()
-        .output()
-        .with_context(|| format!("running {} --version", exe.display()))?;
+    // A file just written can briefly be "busy" (ETXTBSY) on Linux while another thread's fork still holds its write
+    // descriptor; retry a few times.
+    let mut tries = 0;
+    let out = loop {
+        match std::process::Command::new(exe)
+            .arg("--version")
+            .env_clear()
+            .output()
+        {
+            Err(e) if e.raw_os_error() == Some(26) && tries < 20 => {
+                tries += 1;
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            r => break r.with_context(|| format!("running {} --version", exe.display()))?,
+        }
+    };
     if !out.status.success() {
         bail!("{} --version failed ({})", exe.display(), out.status);
     }
