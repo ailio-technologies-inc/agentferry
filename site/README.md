@@ -11,9 +11,15 @@ domain, the DNS record and the deploy token are Terraform in ailio-technologies-
 3. Preview: `python3 -m http.server 8765 --bind 127.0.0.1 --directory site/public`, then http://127.0.0.1:8765/.
 4. Merge to main. `.github/workflows/site.yml` runs the check and `wrangler pages deploy` on every push to main that touches `site/`.
 
-The page was made outside this repo, with a design kit, then trimmed to what it loads. Copying a new build in: copy the page,
-`favicon.svg`, `share.jpg` and only the `assets/` files it references (icons named in a diagram's JSON included:
-`"icon": "ui:laptop"` is `assets/icons/ui-laptop.svg`), then run the check.
+This folder is the page's source: edit it here. It was first built with a design kit (the `design-taste-frontend` skill),
+then trimmed to what it loads. When you add a kit file, copy only the `assets/` files the page references (icons named in a
+diagram's JSON included: `"icon": "ui:laptop"` is `assets/icons/ui-laptop.svg`), then run the check. The kit's gate state
+lives in `site/.taste-skill/` (ignored by git); run the gate from `site/` as `gate.mjs public/index.html`.
+
+The page's own files: `assets/brand/icon.svg` (the icon; `favicon.svg` and `docs/assets/icon.svg` are copies of it),
+`share.png` (the 1200x630 share image), `assets/af/term.js` (the terminals that type their commands, on the kit's
+`ui.loop`: they start on screen, have a pause button and hold their last frame under reduced motion) and
+`assets/af/notes.js` (the notification stack in the Claude Code card, one new notification every 4 s).
 
 ## Headers
 
