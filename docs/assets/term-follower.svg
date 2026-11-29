@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="470" height="260" viewBox="0 0 470 260" role="img" aria-label="agent VM: a follower">
+<rect width="470" height="260" rx="12" fill="#101113"/>
+<rect x="0.5" y="0.5" width="469" height="259" rx="11.5" fill="none" stroke="#2a2d31"/>
+<path d="M0 36.5H470" stroke="#24272b"/>
+<g fill="#34373b"><circle cx="18" cy="18" r="5"/><circle cx="34" cy="18" r="5"/><circle cx="50" cy="18" r="5"/></g>
+<text x="70" y="22.5" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="600" fill="#e4e5e7">agent VM: a follower</text>
+<text x="16" y="64" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12.5" xml:space="preserve"><tspan fill="#ff7a55">$ </tspan><tspan fill="#f4f5f6" font-weight="600">agentferry follow af1qv7m2…</tspan></text>
+<text x="16" y="83" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12.5" fill="#c9cbce" xml:space="preserve">following laptop; this machine now uses its</text>
+<text x="16" y="102" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12.5" fill="#c9cbce" xml:space="preserve">accounts (`agentferry status` shows them)</text>
+<text x="16" y="121" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12.5" xml:space="preserve"><tspan fill="#ff7a55">$ </tspan><tspan fill="#f4f5f6" font-weight="600">agentferry status</tspan></text>
+<text x="16" y="140" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12.5" fill="#c9cbce" xml:space="preserve">agentferry 0.3.0 on vm (node 9c2e71d40a)</text>
+<text x="16" y="159" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12.5" fill="#c9cbce" xml:space="preserve">following: laptop (4f1c9a07be, connected)</text>
+<text x="16" y="178" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12.5" fill="#7d8187" xml:space="preserve">updates: current 0.3.0, latest 0.3.0, checked 1h 12m</text>
+<text x="16" y="197" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12.5" fill="#7d8187" xml:space="preserve">ago, auto-update on (stable, every 6h)</text>
+<text x="16" y="216" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12.5" fill="#c9cbce" xml:space="preserve">claude   follower  you@example.com</text>
+<text x="16" y="235" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12.5" fill="#9fdcb4" xml:space="preserve">live, expires in 3h 58m, 1 standing</text>
+</svg>

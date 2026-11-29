@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="400" viewBox="0 0 920 400" role="img" aria-labelledby="t d">
+<title id="t">agentferry: one source, many followers</title>
+<desc id="d">A laptop, the source, keeps its sign-in and its refresh token. Over a peer-to-peer Iroh connection it sends the current access token for the selected account to an agent VM, a build box and a remote dev box, which write it to the harness credentials file.</desc>
+<rect width="920" height="400" rx="16" fill="#0d1117"/>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#ff4a1f"/></marker></defs>
+<rect x="36" y="92" width="300" height="216" rx="14" fill="#1b1d20" stroke="#ff4a1f" stroke-width="1.5"/>
+<g fill="none" stroke="#eff0f1" stroke-width="1.8" stroke-linejoin="round"><rect x="61" y="116" width="30" height="20" rx="2.5"/><path d="M58 140h36l-3 4H61z"/></g>
+<text x="108" y="128" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="17" font-weight="600" fill="#eff0f1">laptop</text>
+<text x="108" y="146" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#ff4a1f" font-weight="600">source</text>
+<text x="58" y="184" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#9c9ea3">signed in as</text>
+<text x="58" y="202" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" fill="#eff0f1">you@example.com</text>
+<text x="58" y="228" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#9c9ea3">with</text>
+<text x="58" y="246" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" fill="#eff0f1">cswap, /login, codex login</text>
+<rect x="54" y="264" width="264" height="28" rx="14" fill="#3a1d12"/>
+<g fill="none" stroke="#ffa385" stroke-width="1.6"><rect x="68" y="276" width="11" height="9" rx="1.5"/><path d="M70.5 276v-2.5a3 3 0 0 1 6 0V276"/></g>
+<text x="88" y="282.5" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="600" fill="#ffa385">refresh token never leaves</text>
+<rect x="560" y="52" width="340" height="84" rx="14" fill="#1b1d20" stroke="#34373b"/>
+<g fill="none" stroke="#eff0f1" stroke-width="1.6"><rect x="580" y="70" width="26" height="10" rx="2"/><rect x="580" y="84" width="26" height="10" rx="2"/></g><g fill="#eff0f1"><circle cx="585" cy="75" r="1.3"/><circle cx="585" cy="89" r="1.3"/></g>
+<text x="620" y="80" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="600" fill="#eff0f1">agent VM</text>
+<text x="620" y="97" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#9c9ea3">follower · claude · codex</text>
+<rect x="788" y="68" width="94" height="22" rx="11" fill="#16301f"/><circle cx="800" cy="79" r="3" fill="#9fdcb4"/><text x="809" y="83" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#9fdcb4">live · 3h 58m</text>
+<text x="580" y="122" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5" fill="#9c9ea3">access token only, 0600, atomic</text>
+<rect x="560" y="158" width="340" height="84" rx="14" fill="#1b1d20" stroke="#34373b"/>
+<g fill="none" stroke="#eff0f1" stroke-width="1.6"><rect x="580" y="176" width="26" height="10" rx="2"/><rect x="580" y="190" width="26" height="10" rx="2"/></g><g fill="#eff0f1"><circle cx="585" cy="181" r="1.3"/><circle cx="585" cy="195" r="1.3"/></g>
+<text x="620" y="186" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="600" fill="#eff0f1">build box</text>
+<text x="620" y="203" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#9c9ea3">follower · claude</text>
+<rect x="788" y="174" width="94" height="22" rx="11" fill="#16301f"/><circle cx="800" cy="185" r="3" fill="#9fdcb4"/><text x="809" y="189" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#9fdcb4">live · 3h 58m</text>
+<text x="580" y="228" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5" fill="#9c9ea3">access token only, 0600, atomic</text>
+<rect x="560" y="264" width="340" height="84" rx="14" fill="#1b1d20" stroke="#34373b"/>
+<g fill="none" stroke="#eff0f1" stroke-width="1.6"><rect x="580" y="282" width="26" height="10" rx="2"/><rect x="580" y="296" width="26" height="10" rx="2"/></g><g fill="#eff0f1"><circle cx="585" cy="287" r="1.3"/><circle cx="585" cy="301" r="1.3"/></g>
+<text x="620" y="292" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="600" fill="#eff0f1">remote dev box</text>
+<text x="620" y="309" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#9c9ea3">follower · claude · pi</text>
+<rect x="788" y="280" width="94" height="22" rx="11" fill="#16301f"/><circle cx="800" cy="291" r="3" fill="#9fdcb4"/><text x="809" y="295" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#9fdcb4">live · 3h 58m</text>
+<text x="580" y="334" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5" fill="#9c9ea3">access token only, 0600, atomic</text>
+<path d="M340 200.0 C 450 200.0, 450 94.0, 552 94.0" fill="none" stroke="#ff4a1f" stroke-width="1.8" marker-end="url(#a)"/>
+<path d="M340 200.0 C 450 200.0, 450 200.0, 552 200.0" fill="none" stroke="#ff4a1f" stroke-width="1.8" marker-end="url(#a)"/>
+<path d="M340 200.0 C 450 200.0, 450 306.0, 552 306.0" fill="none" stroke="#ff4a1f" stroke-width="1.8" marker-end="url(#a)"/>
+<rect x="392" y="170.0" width="116" height="60" rx="12" fill="#0d1117" stroke="#34373b"/>
+<text x="450" y="194.0" text-anchor="middle" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#eff0f1">Iroh</text>
+<text x="450" y="213.0" text-anchor="middle" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#9c9ea3">peer to peer, QUIC</text>
+<text x="36" y="370" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" fill="#9c9ea3">Switch accounts on the laptop. Running sessions on every follower use it on their next request.</text>
+<text x="36" y="48" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="600" letter-spacing="1.2" fill="#9c9ea3">ONE ACCOUNT, EVERY MACHINE</text>
+</svg>
