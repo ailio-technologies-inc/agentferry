@@ -2,5 +2,32 @@
 name = "agentferry"
 version = "0.1.0"
 edition = "2024"
+description = "Keep every machine your coding agents run on signed in as your main machine's account, peer to peer over Iroh"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/ailio-technologies-inc/agentferry"
+keywords = ["claude", "codex", "agents", "iroh", "credentials"]
+categories = ["command-line-utilities", "development-tools"]
 
 [dependencies]
+anyhow = "1.0.105"
+clap = { version = "4.6.10", features = ["derive"] }
+data-encoding = "2.11.1"
+dotenvy = "0.15.7"
+iroh = "1.5.0"
+iroh-mdns-address-lookup = "0.6.1"
+portable-pty = "0.9.0"
+rand = "0.10.4"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time", "process", "io-util", "fs"] }
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+
+[dev-dependencies]
+tempfile = "3.27.0"
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
