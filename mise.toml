@@ -22,8 +22,13 @@ run = ["cargo test", "npm test"]
 description = "Test the pi extension without starting an agent"
 run = "npm run test:pi"
 
+[tasks."js:setup"]
+description = "Install locked development dependencies without package scripts"
+run = "npm ci --ignore-scripts"
+
 [tasks.lint]
 description = "Rust fmt/clippy and strict TypeScript checks, warnings as errors"
+depends = ["js:setup"]
 run = ["cargo fmt --check", "cargo clippy --all-targets -- -D warnings", "npm run typecheck"]
 
 [tasks.fmt]
