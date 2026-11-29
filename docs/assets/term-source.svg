@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="470" height="317" viewBox="0 0 470 317" role="img" aria-label="laptop: the source">
+<rect width="470" height="317" rx="12" fill="#101113"/>
+<rect x="0.5" y="0.5" width="469" height="316" rx="11.5" fill="none" stroke="#2a2d31"/>
+<path d="M0 36.5H470" stroke="#24272b"/>
+<g fill="#34373b"><circle cx="18" cy="18" r="5"/><circle cx="34" cy="18" r="5"/><circle cx="50" cy="18" r="5"/></g>
+<text x="70" y="22.5" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="600" fill="#e4e5e7">laptop: the source</text>
+<text x="16" y="64" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12.5" xml:space="preserve"><tspan fill="#ff7a55">$ </tspan><tspan fill="#f4f5f6" font-weight="600">agentferry service install</tspan></text>
+<text x="16" y="83" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12.5" xml:space="preserve"><tspan fill="#ff7a55">$ </tspan><tspan fill="#f4f5f6" font-weight="600">agentferry pair</tspan></text>
+<text x="16" y="102" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12.5" fill="#7d8187" xml:space="preserve">On the other machine, within 10 min, run:</text>
+<text x="16" y="140" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12.5" fill="#ff7a55" xml:space="preserve">agentferry follow af1qv7m2…</text>
+<text x="16" y="178" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12.5" fill="#7d8187" xml:space="preserve">The ticket works once.</text>
+<text x="16" y="197" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12.5" xml:space="preserve"><tspan fill="#ff7a55">$ </tspan><tspan fill="#f4f5f6" font-weight="600">agentferry account add</tspan></text>
+<text x="16" y="216" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12.5" fill="#7d8187" xml:space="preserve">Running `claude setup-token`: approve it in the browser;</text>
+<text x="16" y="235" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12.5" fill="#7d8187" xml:space="preserve">agentferry captures the token.</text>
+<text x="16" y="273" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12.5" fill="#c9cbce" xml:space="preserve">standing credential added for you@example.com (claude):</text>
+<text x="16" y="292" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12.5" fill="#9fdcb4" xml:space="preserve">expires in 364d 23h</text>
+</svg>

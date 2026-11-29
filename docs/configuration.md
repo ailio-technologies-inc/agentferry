@@ -1,0 +1,36 @@
+# Configuration
+
+Every setting is an environment variable. A `.env` in the working directory is read first, and `.env.example` lists them
+all. `agentferry service install` copies the installing shell's `AGENTFERRY_*` settings into the launchd agent or systemd
+unit (except `AGENTFERRY_GITHUB_TOKEN`).
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `AGENTFERRY_HOME` | `~/.config/agentferry` | state: `key`, `peers.json`, `accounts.json`, `state.json`, the socket |
+| `AGENTFERRY_LABEL` | host name | this machine's name in peers' status and logs |
+| `AGENTFERRY_RELAY` | `n0` | `n0` (public relays), `disabled`, or a self-hosted iroh-relay URL |
+| `AGENTFERRY_DISCOVERY` | `mdns,dns` | address lookup: `mdns` (LAN), `dns` (n0's DNS/pkarr), `none` |
+| `AGENTFERRY_BIND` | all interfaces | bind one address, e.g. a tailnet `100.x.y.z:0` |
+| `AGENTFERRY_CLAUDE_CREDENTIALS` | `~/.claude/.credentials.json` | the file a follower writes; set on macOS, a source reads it instead of the Keychain |
+| `AGENTFERRY_CLAUDE_KEYCHAIN_SERVICE` | `Claude Code-credentials` | the Keychain item a macOS source reads |
+| `AGENTFERRY_CLAUDE_CONFIG` | `~/.claude.json` | where the account's e-mail comes from |
+| `AGENTFERRY_CLAUDE_BIN` | `claude` | for `setup-token`, `login` (`claude auth login`) and the keepalive |
+| `CODEX_HOME`, `AGENTFERRY_CODEX_AUTH` | `~/.codex`, `$CODEX_HOME/auth.json` | Codex's auth file |
+| `AGENTFERRY_CODEX_BIN` | `codex` | for `login codex` (`codex login`) |
+| `AGENTFERRY_ADAPTERS` | `$AGENTFERRY_HOME/adapters.json` | file adapter definitions |
+| `AGENTFERRY_POLL_SECS` | `5` | how often a source re-reads its auth and a follower re-checks expiry |
+| `AGENTFERRY_LIVE_MARGIN_SECS` | `300` | a live token this close to expiry gives way to the standing one |
+| `AGENTFERRY_PING_SECS` | `15` | pings; a peer silent for three is dropped |
+| `AGENTFERRY_PAIR_TTL_SECS` | `600` | ticket lifetime |
+| `AGENTFERRY_HOST_KEEPALIVE` | `0` | source: run a minimal `claude -p "Reply with OK."` when the live token is within twice `AGENTFERRY_LIVE_MARGIN_SECS` of expiry, at most once every 10 minutes, so Claude Code refreshes it (that it does is unverified); `status` shows on/off, the last run and its result |
+| `AGENTFERRY_REMOTE_AUTH` | `0` | source: open sign-in pages for every paired follower (see [Remote sign-in](../README.md#remote-sign-in)) |
+| `AGENTFERRY_REMOTE_AUTH_HOSTS` | none | source: more sign-in sites it may open, comma separated host names |
+| `AGENTFERRY_OPEN_BIN` | `open` / `xdg-open` | source: what opens a URL in the browser |
+| `AGENTFERRY_AUTO_UPDATE` | `1` | `0`: the daemon does not check for updates (`agentferry update` still works) |
+| `AGENTFERRY_UPDATE_INTERVAL` | `6h` | how often the daemon checks: `90s`, `30m`, `6h`, `1d`; jittered by a tenth |
+| `AGENTFERRY_UPDATE_CHANNEL` | `stable` | `stable` skips prereleases, `prerelease` takes them too |
+| `AGENTFERRY_GITHUB_TOKEN` | none | only to raise the GitHub API rate limit; not copied into the service unit |
+| `AGENTFERRY_LOG` | `agentferry=info,iroh=warn` | tracing filter |
+
+`install.sh` reads two more, at install time only: `AGENTFERRY_VERSION` (pin a version, e.g. `0.3.0`) and
+`AGENTFERRY_INSTALL_DIR` (default `~/.local/bin`).
