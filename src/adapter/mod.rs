@@ -3,12 +3,14 @@
 //! a follower writes either so the harness and its running sessions pick it up.
 
 pub mod claude;
+pub mod codex;
+pub mod file;
 
 use crate::{
     config::Config,
     proto::{Live, StandingAccount},
 };
-use anyhow::Result;
+use anyhow::{Result, bail};
 use serde_json::Value;
 use std::{collections::BTreeMap, sync::Arc};
 
@@ -62,12 +64,26 @@ pub trait Adapter: Send + Sync {
     fn clear(&self) -> Result<()>;
 }
 
-/// Every adapter this machine knows.
+/// Every adapter this machine knows: the built-in `claude` and `codex`, and the file adapters from config.
 pub fn registry(cfg: &Config) -> Result<BTreeMap<String, Arc<dyn Adapter>>> {
     let mut m: BTreeMap<String, Arc<dyn Adapter>> = BTreeMap::new();
     m.insert(
         "claude".into(),
         Arc::new(claude::Claude::new(cfg.claude.clone())),
     );
+    m.insert(
+        "codex".into(),
+        Arc::new(codex::Codex::new(cfg.codex.auth.clone())),
+    );
+    for def in file::load_definitions(&cfg.adapters_file)? {
+        if m.contains_key(&def.name) {
+            bail!(
+                "{}: adapter {:?} clashes with a built-in one",
+                cfg.adapters_file.display(),
+                def.name
+            );
+        }
+        m.insert(def.name.clone(), Arc::new(file::FileAdapter::new(def)));
+    }
     Ok(m)
 }
