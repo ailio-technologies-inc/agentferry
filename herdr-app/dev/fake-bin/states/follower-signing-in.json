@@ -1,0 +1,17 @@
+{
+  "node_id": "bbbb2222bbbb2222bbbb2222bbbb2222bbbb2222bbbb2222bbbb2222bbbb2222",
+  "label": "fakebox-host",
+  "version": "0.3.0",
+  "sources": [],
+  "host": { "id": "aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111", "label": "studio", "connected": true, "paired_at": 1795930715879, "remote_auth": false },
+  "followers": [],
+  "harnesses": [
+    { "harness": "claude", "role": "follower", "account_id": "acct-1", "account_label": "you@example.com", "credential": "live",
+      "expires_at": "@+60", "generation": 7, "standing_accounts": 0, "fresh": false, "time_left_secs": 60 }
+  ],
+  "update": { "current": "0.3.0", "latest": "0.3.0", "last_check": "@+-600", "last_error": null, "auto_update": true, "channel": "stable", "interval_secs": 21600 },
+  "remote_auth": false,
+  "login": { "id": "l1", "harness": "claude", "peer": "studio", "state": "opened", "site": "claude.ai", "redirect_port": null, "wants_code": true, "started_at": "@+-30", "ended_at": null, "message": null },
+  "remote_login": null,
+  "keepalive": null
+}

@@ -1,0 +1,76 @@
+#!/bin/sh
+# A stand-in for agentferry in the sandbox (dev/sandbox.sh): answers from $AF_FAKE_DIR/state.json and logs every call to
+# $AF_FAKE_DIR/calls.log, so the mod can be driven through every state without a daemon, a network or a real pairing.
+# In state.json, "@+N" (a quoted string) becomes now + N seconds in Unix ms, and "@left:N" becomes the number N.
+set -u
+DIR=${AF_FAKE_DIR:?AF_FAKE_DIR is not set}
+STATE=$DIR/state.json
+echo "$*" >>"$DIR/calls.log"
+now=$(date +%s)
+
+render() {
+  awk -v now="$now" '{
+    while (match($0, /"@\+-?[0-9]+"/)) {
+      n = substr($0, RSTART + 3, RLENGTH - 4)
+      $0 = substr($0, 1, RSTART - 1) sprintf("%.0f", (now + n) * 1000) substr($0, RSTART + RLENGTH)
+    }
+    while (match($0, /"@left:-?[0-9]+"/)) {
+      n = substr($0, RSTART + 7, RLENGTH - 8)
+      $0 = substr($0, 1, RSTART - 1) n substr($0, RSTART + RLENGTH)
+    }
+    print
+  }' "$STATE"
+}
+
+has_refresh() { grep -q '"refresh"' "$STATE"; }
+
+case ${1:-} in
+  --version) echo "agentferry $(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$STATE" | head -1)" ;;
+  status)
+    shift
+    wait=
+    while [ $# -gt 0 ]; do
+      case $1 in
+        --wait) wait=$2; shift ;;
+      esac
+      shift
+    done
+    [ -f "$DIR/down" ] && { echo "agentferry: the daemon is not running (agentferry service install)" >&2; exit 1; }
+    if [ -n "$wait" ]; then
+      # Waits until state.json changes (dev/sandbox.sh state <name>) or the time is up, like the daemon's long poll.
+      before=$(cksum <"$STATE")
+      i=0
+      while [ "$i" -lt "$wait" ] && [ "$(cksum <"$STATE")" = "$before" ]; do
+        sleep 1
+        i=$((i + 1))
+      done
+    fi
+    render
+    ;;
+  pair)
+    echo "On the other machine, within 10 min, run:" >&2
+    echo "agentferry follow af1faketicket$(date +%s)"
+    ;;
+  follow)
+    [ -n "${2:-}" ] || { echo "not following anything" ; exit 0; }
+    case $2 in af1*) echo "following fake-source; this machine now uses its accounts (\`agentferry status\` shows them)" ;;
+      *) echo "agentferry: not a ticket" >&2; exit 1 ;;
+    esac
+    ;;
+  login)
+    case " $* " in
+      *" --url "*) echo "claude: signing in on this machine; the sign-in page opens in the browser on fake-source" ;;
+      *) echo "${2:-claude}: signing in on this machine; the sign-in page opens in the browser on fake-source" ;;
+    esac
+    ;;
+  login-code) echo "sent the code to the follower" ;;
+  remote-auth) echo "${3:-follower} may now have its sign-in pages opened here" ;;
+  refresh)
+    if ! has_refresh; then
+      echo "error: unrecognized subcommand 'refresh'" >&2
+      exit 2
+    fi
+    echo '{ "ok": true, "ran": true, "message": "refreshed", "expires_at": null, "previous_expires_at": null, "source": "fake-source" }'
+    ;;
+  *) echo "fake agentferry: $*" >&2; exit 2 ;;
+esac
