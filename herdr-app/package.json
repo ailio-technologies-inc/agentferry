@@ -1,0 +1,9 @@
+{
+  "name": "agentferry-herdr-app",
+  "private": true,
+  "description": "The agentferry mod for the Herdr desktop app. No dependencies: the tests use node --test.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  }
+}

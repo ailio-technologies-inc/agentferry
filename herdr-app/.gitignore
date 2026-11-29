@@ -1,0 +1,4 @@
+# Written into the mod folder by `herdr-app check` and the app (its own type files); not part of the mod.
+mods/agentferry/*.d.ts
+mods/agentferry/jsconfig.json
+mods/agentferry/*.error
