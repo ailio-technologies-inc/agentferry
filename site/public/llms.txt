@@ -1,0 +1,32 @@
+# agentferry
+
+> agentferry keeps coding-agent harnesses (Claude Code, Codex, pi, and any harness whose auth is a JSON file) on every machine signed in to whichever account the user's main machine uses. The user switches accounts on the laptop with anything (`/login`, `codex login`, cswap); a small daemon carries the current access token peer to peer over Iroh to followers (an agent VM, a build box, a remote dev box), and their running sessions follow it on their next request. The refresh token never leaves the laptop. macOS and Linux.
+
+agentferry is made by Ailio Technologies Inc. (https://ailio.ca) and is open source under MIT or Apache-2.0. Script and cargo installs update themselves from signed GitHub releases; Homebrew installs update with `brew upgrade agentferry`.
+
+## Set up for a user (agents: start here)
+
+1. Install the one binary on every machine involved. With Homebrew (macOS or Linux): `brew install ailio-technologies-inc/tap/agentferry`, then `brew services start agentferry` instead of step 2 (Homebrew copies update with `brew upgrade agentferry`). Otherwise: `curl -fsSL https://raw.githubusercontent.com/ailio-technologies-inc/agentferry/main/install.sh | sh`. It installs `~/.local/bin/agentferry` after checking the release's SHA256SUMS (and its minisign signature if minisign is installed). Alternative: `cargo install --locked --git https://github.com/ailio-technologies-inc/agentferry`.
+2. On every machine installed without Homebrew, run the daemon as a user service: `agentferry service install` (launchd on macOS, `systemd --user` on Linux). On a Linux box nobody logs in to, also run `loginctl enable-linger $USER`.
+3. On the main machine (the source): `agentferry pair` prints a one-time `agentferry follow af1…` line, valid once for 10 minutes. Optionally `agentferry account add` registers a long-lived standing token per account (it runs `claude setup-token`; the user approves in the browser), so followers keep working while the source is off.
+4. On each other machine (a follower): run the `agentferry follow af1…` line, then `agentferry status` to confirm it is following and connected.
+
+Never copy a harness's credentials file between machines yourself: refresh tokens rotate, and two machines refreshing one session log each other out. Never print or paste tokens into the chat.
+
+## Plugins
+
+- Claude Code: `/plugin marketplace add ailio-technologies-inc/agentferry`, then `/plugin install agentferry@agentferry` (needs the `agentferry` binary on PATH).
+- herdr: `herdr plugin install ailio-technologies-inc/agentferry/herdr` (auth badges per pane, sign-in links opened on the source).
+- pi: see the README's pi plugin section.
+
+## Links
+
+- [Home](https://agentferry.ailio.dev/): what agentferry does and how pairing works
+- [Source and README](https://github.com/ailio-technologies-inc/agentferry)
+- [Configuration reference](https://github.com/ailio-technologies-inc/agentferry/blob/main/docs/configuration.md)
+- [Releases and verification](https://github.com/ailio-technologies-inc/agentferry/blob/main/docs/releases.md)
+- [Full text for agents](https://agentferry.ailio.dev/llms-full.txt): this file, the README and the docs
+
+## Other Ailio tools
+
+- [ailio.dev](https://ailio.dev/llms.txt): every open-source tool from Ailio (agentferry, gitgate, Dagpeek, Tailfuse, paddock)

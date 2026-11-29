@@ -16,6 +16,8 @@
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <meta name="theme-color" content="#ffffff">
 <link rel="canonical" href="https://agentferry.ailio.dev/">
+<link rel="alternate" type="text/markdown" href="/llms.txt" title="llms.txt">
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"SoftwareApplication","@id":"https://agentferry.ailio.dev/#app","name":"agentferry","url":"https://agentferry.ailio.dev/","description":"Keeps Claude Code, Codex and pi on every machine signed in to the account your laptop uses, peer to peer over Iroh; the refresh token never leaves the laptop.","applicationCategory":"DeveloperApplication","operatingSystem":"macOS, Linux","license":"https://opensource.org/licenses/MIT","image":"https://agentferry.ailio.dev/share.jpg","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"publisher":{"@id":"https://ailio.ca/#organization"},"isPartOf":{"@id":"https://ailio.dev/#website"},"sameAs":["https://github.com/ailio-technologies-inc/agentferry"],"installUrl":"https://agentferry.ailio.dev/install.sh","downloadUrl":"https://github.com/ailio-technologies-inc/agentferry/releases"},{"@type":"SoftwareSourceCode","name":"agentferry","codeRepository":"https://github.com/ailio-technologies-inc/agentferry","programmingLanguage":"Rust","license":"https://opensource.org/licenses/MIT","targetProduct":{"@id":"https://agentferry.ailio.dev/#app"},"author":{"@id":"https://ailio.ca/#organization"}},{"@type":"Organization","@id":"https://ailio.ca/#organization","name":"Ailio Technologies Inc.","url":"https://ailio.ca/","sameAs":["https://github.com/ailio-technologies-inc"]}]}</script>
 <meta property="og:url" content="https://agentferry.ailio.dev/">
 <meta name="site-kind" content="software">
 <meta name="page-type" content="software">
@@ -131,6 +133,7 @@
   @media (max-width: 379px) { .closing .close-name { font-size: 20vw; } .closing__links .footer__col { grid-column: 1 / -1; } }
   @media (max-width: 379px) { .nav__bar { gap: var(--s-4); } .brand__name { font-size: 15px; margin-left: 4px; padding-left: 8px; } }
 </style>
+<link rel="stylesheet" href="css/setup.css">
 </head>
 <body>
 <header class="nav">
@@ -180,7 +183,9 @@
       <div class="span-5 hero-copy">
         <h1 id="hero-h"><span class="hl">Your laptop's login</span> on every agent machine</h1>
         <p class="hero__lead">Run /login on your Mac or Linux laptop, and every machine your agents run on switches to that account. Running sessions follow on their next request.</p>
-        <div class="btn-row"><a class="btn btn--primary" href="#install">Install agentferry<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a></div>
+        <div class="btn-row"><a class="btn btn--primary" href="#install">Install agentferry<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a><div class="setup-split" id="setup-split"><button class="btn btn--secondary setup-split__main" type="button" id="ai-setup" aria-describedby="ai-setup-note"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg><span>Set up with AI</span></button><button class="btn btn--secondary setup-split__toggle" type="button" id="setup-toggle" aria-haspopup="menu" aria-expanded="false" aria-controls="setup-menu" aria-label="More ways to set up"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button><div class="setup-split__menu" id="setup-menu" role="menu" hidden><button type="button" role="menuitem" data-setup="ai"><strong>Set up with AI</strong><span>Copy a prompt for Claude, ChatGPT or Cursor</span></button><a role="menuitem" href="#install"><strong>Set up manually</strong><span>Install, pair the laptop and follow it, step by step</span></a><button type="button" role="menuitem" data-copy="brew install ailio-technologies-inc/tap/agentferry &amp;&amp; brew services start agentferry" data-done="Homebrew command copied. Run it on every machine."><strong>Copy the Homebrew command</strong><span><code>brew install ailio-technologies-inc/tap/agentferry &amp;&amp; brew services start agentferry</code></span></button><button type="button" role="menuitem" data-copy="curl -fsSL https://raw.githubusercontent.com/ailio-technologies-inc/agentferry/main/install.sh | sh" data-done="Install command copied. Run it on every machine."><strong>Copy the install command</strong><span><code>curl -fsSL https://raw.githubusercontent.com/ailio-technologies-inc/agentferry/main/install.sh | sh</code></span></button><button type="button" role="menuitem" data-copy="/plugin marketplace add ailio-technologies-inc/agentferry" data-done="Copied. Paste it into Claude Code, then run /plugin install agentferry@agentferry."><strong>Add the Claude Code plugin</strong><span><code>/plugin marketplace add ailio-technologies-inc/agentferry</code></span></button></div></div></div>
+        <p class="hero__note" id="ai-setup-note" role="status">Copies a setup prompt for Claude, ChatGPT or Cursor.</p>
+        <textarea class="ai-prompt" id="ai-prompt" readonly hidden aria-label="agentferry setup prompt">Fetch and follow the instructions to set me up with agentferry from https://agentferry.ailio.dev/llms.txt</textarea>
       </div>
       <div class="ly-collage span-7 start-6" role="img" aria-label="The laptop signs in with /login as work@example.com and its followers use that account; on the agent VM, agentferry status shows the account change from you@example.com to work@example.com">
         <div class="ly-collage__set is-on">
@@ -317,6 +322,7 @@ pi       follower  you@example.com     <span class="ok">live</span>, expires in 
 </footer>
 
 <script type="module" src="assets/system.js"></script>
+<script type="module" src="js/setup.js"></script>
 <script type="module" src="assets/motion/motion.js"></script>
 <script type="module" src="assets/layout/layout.js"></script>
 </body>
