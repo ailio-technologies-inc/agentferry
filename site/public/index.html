@@ -42,6 +42,11 @@
   --display-tracking-xl: -0.04em;
   --ly-scale: 0.98;
 }
+  /* the Ailio tools menu: each tool's icon beside its name */
+  .menu-col a .tool { display: flex; align-items: center; gap: 10px; font-weight: 500; color: var(--ink); }
+  .menu-col a .tool img { width: 20px; height: 20px; border-radius: 5px; flex: none; }
+  .menu-col a:hover .tool, .menu-col a[aria-current="page"] .tool { color: var(--action); }
+  .menu-col a:has(.tool img) > span { padding-left: 30px; }
 </style>
 <script>document.documentElement.classList.add('m-enter');setTimeout(()=>document.documentElement.classList.add('m-enter-done'),700)</script>
 <script src="assets/backgrounds/backgrounds.js"></script>
@@ -114,6 +119,29 @@
       <div class="nav__item"><a class="nav__link" href="#how">How it works</a></div>
       <div class="nav__item"><a class="nav__link" href="#install">Install</a></div>
       <div class="nav__item"><a class="nav__link" href="https://github.com/ailio-technologies-inc/agentferry">GitHub</a></div>
+      <div class="nav__item">
+        <a class="nav__link" href="https://ailio.dev/#projects">Ailio tools <svg class="chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+        <div class="nav__menu">
+          <div class="wrap grid">
+            <div class="menu-col span-4">
+              <p class="t-label">For agent machines</p>
+              <a href="https://agentferry.ailio.dev" aria-current="page"><b class="tool"><img src="https://ailio.dev/img/agentferry-icon.svg" alt="" width="20" height="20">agentferry</b><span>Your laptop's login on every agent machine</span></a>
+              <a href="https://gitgate.ailio.dev"><b class="tool"><img src="https://ailio.dev/img/gitgate-icon.svg" alt="" width="20" height="20">gitgate</b><span>Push to GitHub from machines with no login</span></a>
+              <a href="https://paddock.ailio.dev"><b class="tool"><img src="https://ailio.dev/img/paddock-icon.svg" alt="" width="20" height="20">paddock</b><span>One logged-in Chrome that many agents drive</span></a>
+            </div>
+            <div class="menu-col span-4">
+              <p class="t-label">Desktop apps</p>
+              <a href="https://tailfuse.ailio.dev"><b class="tool"><img src="https://ailio.dev/img/tailfuse-icon.svg" alt="" width="20" height="20">Tailfuse</b><span>Several Tailscale tailnets online at once</span></a>
+              <a href="https://dagpeek.ailio.dev"><b class="tool"><img src="https://ailio.dev/img/dagpeek-icon.png" alt="" width="20" height="20">Dagpeek</b><span>Your Dagu server's runs in the menu bar</span></a>
+            </div>
+            <div class="menu-col span-4">
+              <p class="t-label">Ailio</p>
+              <a href="https://ailio.dev"><b class="tool">All open-source projects</b><span>ailio.dev</span></a>
+              <a href="https://github.com/ailio-technologies-inc"><b class="tool">Ailio on GitHub</b><span>ailio-technologies-inc</span></a>
+            </div>
+          </div>
+        </div>
+      </div>
     </nav>
     <div class="nav__actions">
       <a class="btn btn--primary" href="#install">Install agentferry</a>
