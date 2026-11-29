@@ -1,0 +1,2 @@
+# Cloudflare Pages redirects (site/README.md): the short install URL the page shows, served from the main branch.
+/install.sh https://raw.githubusercontent.com/ailio-technologies-inc/agentferry/main/install.sh 302

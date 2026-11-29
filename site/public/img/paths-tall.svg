@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="640" viewBox="0 0 480 640" role="img" aria-label="A laptop on macOS or Linux and an agent VM on Linux connect three ways, best first: directly on the LAN or a tailnet address, hole-punched across the internet, or through a relay.">
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#1a4be0"/></marker></defs>
+<rect width="480" height="640" fill="#ffffff"/>
+<g font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+<text x="24" y="44" font-size="15" font-weight="600" letter-spacing="1.5" fill="#6b6b6b">PATHS, BEST FIRST</text>
+<rect x="24.75" y="68.75" width="430.5" height="98.5" rx="12" fill="#f4f4f4" stroke="#1a4be0" stroke-width="1.5"/>
+<g fill="none" stroke="#111" stroke-width="2" stroke-linejoin="round"><rect x="50" y="98" width="38" height="26" rx="3"/><path d="M46 128h46l-3.5 5H49.5z"/></g>
+<text x="112" y="112" font-size="24" font-weight="600" fill="#111">laptop</text>
+<text x="112" y="142" font-size="18" fill="#6b6b6b"><tspan fill="#1a4be0" font-weight="600">source</tspan> · macOS or Linux</text>
+<rect x="24.75" y="472.75" width="430.5" height="98.5" rx="12" fill="#f4f4f4" stroke="#d6d6d6" stroke-width="1.5"/>
+<g fill="none" stroke="#111" stroke-width="2"><rect x="50" y="500" width="40" height="16" rx="3"/><rect x="50" y="520" width="40" height="16" rx="3"/></g>
+<text x="112" y="516" font-size="24" font-weight="600" fill="#111">agent VM</text>
+<text x="112" y="546" font-size="18" fill="#6b6b6b">follower · Linux</text>
+<g stroke="#1a4be0" stroke-width="2.4" fill="none">
+<path d="M80 176V464" marker-start="url(#a)" marker-end="url(#a)"/>
+<path d="M240 176V464" stroke-dasharray="8 7" marker-start="url(#a)" marker-end="url(#a)"/>
+<path d="M400 176V298M400 342V464" stroke-dasharray="2 7" stroke-linecap="round" marker-start="url(#a)" marker-end="url(#a)"/>
+</g>
+<rect x="356.75" y="300.75" width="86.5" height="38.5" rx="19" fill="#fff" stroke="#d6d6d6" stroke-width="1.5"/>
+<text x="400" y="326" font-size="17" font-weight="600" fill="#111" text-anchor="middle">relay</text>
+<g font-size="18" fill="#111">
+<text x="94" y="300">1 · direct</text>
+<text x="254" y="300">2 · hole-</text><text x="254" y="324">punched</text>
+</g>
+<text x="24" y="610" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="15" fill="#6b6b6b">QUIC + TLS bound to node ids</text>
+</g>
+</svg>

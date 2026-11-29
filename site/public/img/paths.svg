@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="680" viewBox="0 0 960 680" role="img" aria-label="A laptop on macOS or Linux and an agent VM on Linux connect three ways, best first: directly on the LAN or a tailnet address, hole-punched across the internet, or through a relay. QUIC and TLS bound to node ids; relays forward only encrypted packets.">
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#1a4be0"/></marker></defs>
+<rect width="960" height="680" fill="#ffffff"/>
+<g font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+<text x="32" y="64" font-size="15" font-weight="600" letter-spacing="1.5" fill="#6b6b6b">PATHS, BEST FIRST</text>
+<rect x="32.75" y="110.75" width="210.5" height="450.5" rx="12" fill="#f4f4f4" stroke="#1a4be0" stroke-width="1.5"/>
+<g fill="none" stroke="#111" stroke-width="2" stroke-linejoin="round"><rect x="58" y="140" width="40" height="27" rx="3"/><path d="M54 172h48l-3.5 5H57.5z"/></g>
+<text x="58" y="222" font-size="24" font-weight="600" fill="#111">laptop</text>
+<text x="58" y="250" font-size="17" font-weight="600" fill="#1a4be0">source</text>
+<text x="58" y="292" font-size="17" fill="#6b6b6b">macOS or Linux</text>
+<rect x="716.75" y="110.75" width="210.5" height="450.5" rx="12" fill="#f4f4f4" stroke="#d6d6d6" stroke-width="1.5"/>
+<g fill="none" stroke="#111" stroke-width="2"><rect x="742" y="140" width="42" height="16" rx="3"/><rect x="742" y="160" width="42" height="16" rx="3"/></g>
+<text x="742" y="222" font-size="24" font-weight="600" fill="#111">agent VM</text>
+<text x="742" y="250" font-size="17" fill="#6b6b6b">follower</text>
+<text x="742" y="292" font-size="17" fill="#6b6b6b">Linux, x86_64</text>
+<text x="742" y="314" font-size="17" fill="#6b6b6b">or aarch64</text>
+<g stroke="#1a4be0" stroke-width="2.4" fill="none">
+<path d="M252 200H708" marker-start="url(#a)" marker-end="url(#a)"/>
+<path d="M252 340H708" stroke-dasharray="8 7" marker-start="url(#a)" marker-end="url(#a)"/>
+<path d="M252 480H426M534 480H708" stroke-dasharray="2 7" stroke-linecap="round" marker-start="url(#a)" marker-end="url(#a)"/>
+</g>
+<rect x="426.75" y="459.75" width="106.5" height="40.5" rx="20" fill="#fff" stroke="#d6d6d6" stroke-width="1.5"/>
+<text x="480" y="486" font-size="17" font-weight="600" fill="#111" text-anchor="middle">relay</text>
+<g font-size="18" fill="#111" text-anchor="middle">
+<text x="480" y="182">1 · direct, on the LAN</text><text x="480" y="232" fill="#6b6b6b" font-size="16">or a tailnet address</text>
+<text x="480" y="322">2 · hole-punched</text><text x="480" y="372" fill="#6b6b6b" font-size="16">across the internet</text>
+<text x="480" y="440">3 · relayed</text><text x="480" y="530" fill="#6b6b6b" font-size="16">n0's relays or your own</text>
+</g>
+<text x="32" y="622" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="16" fill="#6b6b6b">QUIC + TLS bound to node ids</text>
+<text x="32" y="648" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="16" fill="#6b6b6b">relays forward only encrypted packets</text>
+</g>
+</svg>
